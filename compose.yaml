@@ -1,0 +1,15 @@
+# docker compose up --build            dashboard on http://localhost:8060
+# docker compose run --rm tests        Python tests, without TwinCAT
+services:
+  dashboard:
+    build: .
+    image: cooling-optimizer
+    init: true
+    ports:
+      # Only this computer, because the dashboard has no login.
+      - "127.0.0.1:8060:8060"
+
+  tests:
+    image: cooling-optimizer
+    profiles: [tests]
+    command: ["python", "-m", "pytest", "-m", "not twincat", "-p", "no:cacheprovider"]

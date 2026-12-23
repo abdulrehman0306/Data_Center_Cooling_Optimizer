@@ -1,0 +1,38 @@
+# Python tests on every push. GitHub has no TwinCAT, so the tests marked
+# "twincat" run only on the laptop. Here the Python copy of the PLC is tested.
+name: tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: plant, control and dashboard
+            files: >-
+              tests/test_inputs.py tests/test_plant.py tests/test_baseline.py
+              tests/test_plant_control.py tests/test_plc_against_copy.py
+              tests/test_pump_twincat.py tests/test_live_plant.py tests/test_dashboard.py
+          - part: optimizer and live system
+            files: tests/test_optimizer.py tests/test_live_system.py
+    name: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - run: pip install -r requirements.txt
+      # The table takes some minutes to calculate and depends only on these files.
+      - uses: actions/cache@v4
+        with:
+          path: data/power_table.npz
+          key: power-table-${{ hashFiles('settings.py', 'plant/*.py', 'optimizer/power_table.py') }}
+      - run: python -m pytest -m "not twincat" ${{ matrix.files }}

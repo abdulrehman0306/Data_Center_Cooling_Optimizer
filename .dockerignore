@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+**/__pycache__
+.pytest_cache
+.claude
+data/raw
+data/optimizer_runs
+data/power_table.npz
+results/stage7/copy
+twincat/**/_Boot
+twincat/**/_CompileInfo
+twincat/**/_Libraries
+**/.vs
+**/*.bak
+**/TrialLicense*

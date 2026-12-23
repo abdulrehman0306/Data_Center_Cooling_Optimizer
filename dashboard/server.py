@@ -78,9 +78,11 @@ def main():
     parser = argparse.ArgumentParser(description="Dashboard of the cooling plant")
     parser.add_argument("--copy", action="store_true", help="Python copy instead of TwinCAT")
     parser.add_argument("--port", type=int, default=8060)
+    # Only reachable from this computer, because there is no login. Docker needs
+    # 0.0.0.0 inside the container, compose.yaml then limits it to this computer.
+    parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
-    # Only reachable from this computer, because there is no login.
-    uvicorn.run(create_app(Runner(args.copy)), host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(create_app(Runner(args.copy)), host=args.host, port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

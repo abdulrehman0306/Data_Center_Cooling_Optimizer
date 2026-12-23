@@ -1,0 +1,456 @@
+# Notes of each stage
+
+The project was built in eight stages, plus a last one for the automatic tests, Docker and the README. This file has the details: methods, assumptions, checks and what went wrong. The short version is in the [README](../README.md).
+
+## Stage 1: first PLC program and Python link
+
+- `twincat/`: the TwinCAT project. One pump with start, stop, run feedback, two latched trips with reset, and a run-hours counter. The drive and motor are simulated in the PLC for now.
+- `plc_link/pump.py`: reads and writes the PLC variables from Python over ADS.
+- `pump_demo.py`: starts, trips, resets and stops the pump from Python.
+- `tests/`: tests that run on the TwinCAT runtime.
+
+The PLC program runs in the TwinCAT 3 Usermode Runtime (TC1700). It runs the same PLC code as the real-time runtime, but Windows can delay a cycle, so the timing is not guaranteed. The real-time runtime cannot be used on a computer where Hyper-V features (WSL 2, Docker Desktop) are on.
+
+### How to run it
+
+You need Windows, Python and TwinCAT 3.1 Build 4026 with these packages: `TwinCAT.Standard.XAE` and `TC170x.UsermodeRuntime.XAR`.
+
+1. Install the Python packages: `pip install -r requirements.txt`
+2. Open `twincat/CoolingPlant.sln` and create the 7-day trial licence under SYSTEM > License.
+3. Build the program and load it into the runtime: `powershell -File twincat\build_and_load.ps1 -Load`. The script prints the AMS Net ID of the runtime.
+4. Set the environment variable `TWINCAT_AMS_NET_ID` to that address.
+5. Run `python pump_demo.py` or `pytest`.
+
+## Stage 2: weather and IT load
+
+- `inputs/download_weather.py`: downloads the weather files. No login is needed.
+- `inputs/prepare_weather.py`: makes one clean weather year and calculates the wet-bulb temperature.
+- `inputs/free_cooling.py`: decides for each hour whether the cooling tower could do the cooling without a chiller.
+- `inputs/it_load.py`: the assumed IT load.
+
+### Weather data
+
+Hourly air temperature, relative humidity and air pressure for 2025 from the station Frankfurt/Main (airport, station 1420). The values at the airport are missing for 75 of 8760 hours. Gaps of up to 3 hours (19 hours in total) are filled with a straight line. Two longer outages (56 hours) are filled with measured values of the station Frankfurt-Westend (station 1424). The column `source` in `data/weather_frankfurt_2025.csv` shows how each hour was made.
+
+The wet-bulb temperature is calculated with the psychrometer equation of the WMO guide. DWD also publishes its own wet-bulb values, which were used only as a check: the mean difference is -0.02 K and the largest is 0.30 K.
+
+![Air and wet-bulb temperature](../results/stage2/weather_year.png)
+
+### Free cooling hours
+
+In free cooling the cooling tower cools the chilled water through a heat exchanger and the chillers stay off. The tower water can never be colder than the wet-bulb temperature.
+
+Assumptions: the tower water stays 4 K above the wet-bulb temperature, the heat exchanger needs another 2 K, and the chilled water returns 6 K warmer than it was supplied.
+
+| Chilled water supply | Full free cooling | Partial | None |
+|---|---|---|---|
+| 8 °C | 1459 h | 2317 h | 4984 h |
+| 12 °C | 2917 h | 2914 h | 2929 h |
+| 16 °C | 4877 h | 2814 h | 1069 h |
+| 20 °C | 6751 h | 1919 h | 90 h |
+
+![Free cooling hours](../results/stage2/free_cooling_hours.png)
+
+These are only temperature limits. Whether the server hall can be cooled with water this warm is part of the plant model in Stage 3.
+
+### IT load (assumption)
+
+There is no public measured load for a whole data center hall. The load here is an assumption: 1000 kW nominal, 5 % higher in the afternoon and 5 % lower at night, and 5 % lower at the weekend.
+
+### How to run it
+
+The prepared weather year is in the repository, so the first two commands are only needed to make it again.
+
+1. `python -m inputs.download_weather`
+2. `python -m inputs.prepare_weather`
+3. `python stage2_report.py`
+4. `pytest tests/test_inputs.py`
+
+## Stage 3: plant model
+
+`plant/` is a simulation of the cooling plant in Python. It is a model with assumed equipment sizes, not measurements from a real plant.
+
+- `plant/hall.py`: heat of the servers, chilled water coils and server inlet temperature.
+- `plant/chiller.py`: chiller capacity and power from published curves.
+- `plant/pumps.py`: pump power with the affinity laws.
+- `plant/tower.py`: cooling tower with a variable speed fan.
+- `plant/heat_exchange.py`: one formula used for the coils, the free cooling heat exchanger and the tower.
+- `plant/tank.py`: chilled water storage tank with a cold and a warm layer.
+- `plant/plant.py`: connects everything and calculates the PUE.
+
+### Assumed plant
+
+All sizes are in `settings.py`. The main ones:
+
+| Part | Assumption |
+|---|---|
+| Chillers | 3 of 816 kW reference capacity, 2 on duty and 1 standby |
+| Chilled water pumps | 2 on duty, 100 m³/h and 25 m each, VFD, lowest speed 30 % |
+| Condenser water pumps | 2 on duty, 150 m³/h and 20 m each |
+| Cooling tower | 1300 kW at 21 °C wet-bulb with 4 K approach, 22 kW fan with VFD |
+| Free cooling heat exchanger | 1100 kW with 2 K between the cold ends |
+| Hall | 50 kW fans, 15 % of the hot air flows back to the server inlets |
+| Storage tank | 200 m³, at most 60 m³/h |
+| Server inlet | setpoint 25 °C, limit 27 °C (ASHRAE recommended maximum) |
+
+### Chiller
+
+![Chiller efficiency](../results/stage3/chiller_cop.png)
+
+COP is the cooling power divided by the electric power. The chiller is best at about 70 % load, and colder condenser water always helps.
+
+The published curves are valid for 7.2 to 12.8 °C chilled water and 12.8 to 26.7 °C condenser water. For warmer chilled water the model keeps the value at 12.8 °C, so it probably shows slightly too much chiller power there.
+
+### Cooling tower
+
+![Tower approach](../results/stage3/tower_approach.png)
+
+Stage 2 used a fixed approach of 4 K. In the plant model the approach gets larger in cold weather, because cold air can take up less water vapour. The free cooling hours of Stage 2 are therefore too optimistic: at 12 °C supply the plant model needs no chiller in 2139 hours, the Stage 2 estimate was 2917 hours.
+
+### Chilled water temperature
+
+![Power and inlet temperature](../results/stage3/supply_temperature.png)
+
+Warmer chilled water saves chiller power and gives more free cooling, but the pumps must move more water. Above about 14.5 °C the pumps are at full speed and the server inlet gets warmer. At about 16.5 °C it reaches the 27 °C limit.
+
+### PUE used in this project
+
+PUE = (IT + cooling + other loads) / IT
+
+- Cooling: chillers, chilled water pumps, condenser water pumps, tower fan and hall fans.
+- Other loads (assumption): 8 % of the IT load, made of 5 % UPS losses, 2 % transformer and distribution losses and 1 % lighting.
+
+The real PUE is measured as energy over a year (ISO/IEC 30134-2). The model gives a value for each hour, and the yearly value is calculated from the sums of energy.
+
+### Checks
+
+- Chiller, pump, heat exchanger, tank, hall warm-up and PUE are compared with hand calculations or energy balances in `tests/test_plant.py`.
+- Over all 8760 hours of the weather year at 12 °C supply, 9689.6 MWh go into the tower water and 9689.6 MWh leave through the tower. No hour has missing cooling.
+
+### What the model leaves out
+
+- Each time step is a steady state. Only the hall temperature and the tank have a memory.
+- The hall has one mixed inlet temperature, no hot spots.
+- The chiller curves do not depend on the chilled water flow. A bypass keeps at least 31.5 m³/h through each running chiller (assumption: half of the flow in the data set). A largest flow is not checked. At low supply temperatures the hall takes little water and its return water is up to 15 K warmer than the supply.
+- The heat of UPS and transformers is not cooled by this plant.
+- Water use and frost protection of the tower are not modelled.
+
+### How to run it
+
+1. `python stage3_report.py`
+2. `pytest tests/test_plant.py`
+
+## Stage 4: baseline control over a full year
+
+The baseline is the simple control that the optimizer is compared with. It runs on the same plant model, with the same weather, IT load and server inlet limit. `control/baseline.py` contains the rules and `control/year_run.py` runs the year in steps of 15 minutes. The hourly weather values are joined with straight lines.
+
+### Rules (assumptions)
+
+- Chilled water supply: always 10 °C, the temperature the hall coils are chosen for.
+- Chillers: the next one starts above 90 % of the rated capacity of the running ones. One stops when the others would stay below 80 %.
+- Free cooling: all or nothing. It starts below -2.0 °C outdoor temperature and stops above 0.0 °C.
+- Tower water: 20 °C when the chillers run. The storage tank is not used.
+
+The two free cooling temperatures are not guessed. They are calculated from the plant model for the worst case: the highest load of the year and saturated air. A site that measures only the air temperature must plan for this case.
+
+### Results
+
+| Baseline year | Value |
+|---|---|
+| Cooling energy | 1864 MWh |
+| of this chillers | 1130 MWh |
+| of this hall fans | 438 MWh |
+| of this water pumps | 227 MWh |
+| of this tower fan | 69 MWh |
+| IT energy (assumed load) | 8635 MWh |
+| Yearly PUE | 1.296 |
+| Free cooling | 354.5 h |
+| Highest server inlet temperature | 25.0 °C |
+
+![Cooling energy per month](../results/stage4/cooling_energy_per_month.png)
+
+Two chillers run whenever free cooling is off, because the load is always above the rated capacity of one chiller.
+
+### Other fixed supply temperatures
+
+The choice of 10 °C matters for the comparison, so other fixed values were tried with hourly steps:
+
+| Supply | Cooling energy | Yearly PUE | Free cooling |
+|---|---|---|---|
+| 8 °C | 1902 MWh | 1.300 | 80 h |
+| 10 °C | 1864 MWh | 1.296 | 354 h |
+| 12 °C | 1777 MWh | 1.286 | 737 h |
+| 14 °C | 1794 MWh | 1.288 | 957 h |
+
+Part of a later saving could also be reached by only changing the fixed setpoint to 12 °C. The optimizer is compared with both.
+
+### Legal PUE limit
+
+The German Energy Efficiency Act (EnEfG, § 11) limits the PUE of data centers that started operation before 1 July 2026. Status checked on 23 December 2026:
+
+| | from 1 July 2027 | from 1 July 2030 (yearly average) |
+|---|---|---|
+| Act of 13 November 2023 | 1.5 | 1.3 |
+| Amendment passed in December 2026 | 1.6 | 1.4 |
+
+The Bundestag passed the amendment on 10 December 2026 and the Bundesrat did not object on 18 December 2026. It takes effect on the day after it is published in the Federal Law Gazette. It is not among the entries of the gazette up to number 426 of 23 December 2026.
+
+The PUE of the baseline is below these limits, but it depends on the assumed plant and on the assumed 8 % for other loads. It says nothing about a real site.
+
+### How to run it
+
+1. `python stage4_report.py`
+2. `pytest tests/test_baseline.py`
+
+## Stage 5: plant control in TwinCAT
+
+The PLC program controls the whole plant. Python takes the place of the equipment: `plant/live.py` calculates how temperatures and flows change from second to second, sends the sensor values to the PLC and gets the commands back. This is called software in the loop.
+
+### Function blocks
+
+| Block | Job |
+|---|---|
+| `FB_PlantControl` | connects all blocks, called once for each step |
+| `FB_Setpoints` | watchdog, and limits for the setpoints from Python |
+| `FB_Staging` | number of chillers and the free cooling valve |
+| `FB_DutySelector` | chooses which of three equal units run (2 on duty, 1 standby) |
+| `FB_Chiller` | start and stop sequence with interlocks and trips |
+| `FB_Pump` | one pump or fan with run feedback and trips |
+| `FB_PI` | speed of the pumps and the tower fan |
+| `FB_Alarm` | active, acknowledged, cleared |
+
+All limits and times are in `GVL_Limits`. They are assumptions, not data of a real chiller.
+
+### Rules
+
+- A chiller starts only after chilled water and condenser water flow are proven for 5 s. If one flow is lost for 5 s, it trips.
+- A chiller runs at least 15 minutes and stays off at least 10 minutes. A trip or the operator stop works at once.
+- A trip is latched. The operator must reset it, and the reset does not work while the fault is still there.
+- When a chiller or pump trips, the standby unit is chosen in the next step.
+- The chilled water setpoint from Python is limited to 8 to 16 °C, the tank flow to 60 m³/h and the number of chillers to 2.
+- New setpoints are reached as a ramp (0.5 K per minute, tank flow 6 m³/h per minute). When the tank is charged, the chilled water pumps add its flow at once. Both were added in Stage 6, because sudden changes left the servers warm for some minutes.
+- While the setpoint goes down, it waits when the water is more than 1 K warmer. Fewer chillers run only after the tank flow has reached its new value. Both were added in Stage 7.
+- If the heartbeat of the optimizer stops for 60 s, the PLC uses 10 °C, stages the chillers by load and uses neither free cooling nor the tank.
+- If the water or the server inlet gets too warm for 2 minutes, the PLC adds a chiller, no matter what the optimizer asks for.
+- On a change to free cooling the chillers run until the tower water is cold enough. On the way back the valve closes only after the chillers have taken over.
+
+### Example: chiller trip
+
+![Chiller trip](../results/stage5/chiller_trip.png)
+
+This run was controlled by the PLC program in TwinCAT, at 1000 kW assumed IT load and 15 °C wet-bulb temperature. The standby chiller was running 26 s after the trip. The chilled water reached at most 10.5 °C and the server inlet at most 25.1 °C, so the 27 °C limit was not reached. The water in the pipes and the heat stored in the hall cover the gap.
+
+### TwinCAT and the Python copy
+
+A full year would take too long on the PLC, and GitHub Actions cannot run TwinCAT. So `control/plc_rules.py` is a copy of the PLC rules in Python.
+
+- From TwinCAT: the chiller trip example above and all tests marked `twincat`.
+- From the Python copy: all tests without that mark and the full year runs.
+
+`tests/test_plant_control.py` runs every interlock, trip, limit and takeover test on both. `tests/test_plc_against_copy.py` gives both the same inputs and compares every output in every step, in one planned scenario and in three with random setpoints and faults.
+
+For these tests the PLC works in step mode: it does one step for each request from Python, and all its timers count process seconds. So the result does not depend on the speed of the computer. The Usermode Runtime is not real-time, and these tests do not say anything about real cycle times.
+
+### Limits of the live plant
+
+- There is only one cooling tower fan, without a standby. A fan trip only gives an alarm.
+- Sensors are always right. A broken sensor is not detected.
+- The delays and water volumes in `settings.py` are assumptions.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `pytest -m "not twincat"` for the Python copy, `pytest -m twincat` for the PLC
+3. `python stage5_report.py`, or with `--copy` if TwinCAT is not installed
+
+## Stage 6: optimizer that plans 24 hours ahead
+
+The optimizer uses model predictive control (MPC). Every 15 minutes it plans the next 24 hours, uses only the first 15 minutes of the plan, and then plans again with new measurements. So a wrong forecast is corrected in the next plan.
+
+### How a plan is made
+
+1. `optimizer/power_table.py` asks the plant model for the power of all useful settings and stores the answers in a table. Settings with too little cooling, a server inlet above 26 °C or a chiller above its rated capacity are not allowed.
+2. `optimizer/planner.py` chooses the number of chillers, free cooling and the tank flow for each period, so that the 24 hours need the least energy. The first hour has steps of 15 minutes, the rest has hourly steps. The model is written in Pyomo and solved with HiGHS.
+3. The best supply temperature for each choice comes from the table.
+4. The setpoints of the first 15 minutes go to the PLC, which checks them again.
+
+The plan keeps the tank between 6 and 94 % and ends with at least half of it cold. Otherwise every plan would empty the tank at its end. Starting a chiller or free cooling has a price in the plan, so that the plant does not switch all the time. This price is an assumption and is not counted as energy.
+
+The plan stays 1 K below the 27 °C limit, because the real plant needs time to follow.
+
+### Forecast
+
+The year was calculated with two forecasts:
+
+- Perfect: the measured weather of the next 24 hours. Nobody has this in reality, it shows the best case.
+- With error: a random error is added, with a new forecast every 3 hours. **The size is an assumption**, no published value was found: standard deviation of the wet-bulb temperature 0.4 K now and 1.5 K after 24 hours, IT load 2 %.
+
+### Results
+
+Same plant, weather, IT load and 27 °C limit for all. These year runs use the plant model in steady state with steps of 15 minutes and the Python copy of the PLC limits, not TwinCAT.
+
+| | Cooling energy | Yearly PUE | Highest server inlet |
+|---|---|---|---|
+| Baseline, fixed 10 °C | 1864 MWh | 1.296 | 25.0 °C |
+| Baseline, fixed 12 °C | 1777 MWh | 1.286 | 25.0 °C |
+| Simple rule with partial free cooling, fixed 12 °C | 1327 MWh | 1.234 | 25.0 °C |
+| Optimizer without tank, perfect forecast | 1307 MWh | 1.231 | 25.9 °C |
+| Optimizer, perfect forecast | 1270 MWh | 1.227 | 25.9 °C |
+| **Optimizer, forecast with error** | **1271 MWh** | **1.227** | **25.9 °C** |
+
+With the forecast error, the optimizer saves 592 MWh (31.8 %) against the baseline with 10 °C and 506 MWh (28.5 %) against the one with 12 °C.
+
+![Where the saving comes from](../results/stage6/where_the_saving_comes_from.png)
+
+**Most of this saving does not come from planning ahead.** The baseline uses free cooling only when it can do all the work. The optimizer also lets free cooling do a part of the work and one chiller the rest. A simple rule can do that too (`control/simple_rule.py`). Compared with this rule, the optimizer saves 55 MWh (4.2 %). About two thirds of that come from the tank. The simple rule changes without delays or start costs and was calculated in hourly steps.
+
+![Cooling energy per month](../results/stage6/cooling_energy_per_month.png)
+
+| Free cooling | Baseline 10 °C | Simple rule 12 °C | Optimizer, forecast with error |
+|---|---|---|---|
+| Hours without any chiller | 354.5 h | 2139 h | 3249 h |
+| Hours with at least 10 % of the cooling | 354.5 h | 7676 h | 8226 h |
+| Share of the yearly cooling | 4 % | 59 % | 61 % |
+
+The tank: the optimizer discharged 41218 m³ in the year, which is 206 times its full volume. It charges when free cooling is strong and discharges in the warmer hours, mostly to avoid a chiller or to let it work less.
+
+![Three days in April](../results/stage6/three_days_in_april.png)
+
+The forecast error costs only about 0.1 % more energy than the perfect forecast. A new plan every 15 minutes corrects most of it, and the first step always uses measured values.
+
+The optimizer starts chillers more often: 328 starts in the year, the baseline 48. All PUE values are below the legal limits listed in Stage 4, but they depend on the assumed plant.
+
+### Check on the live plant
+
+The year run has no delays. So four days were also calculated with the live plant and the full Python copy of the PLC program, in steps of 5 seconds:
+
+| Day | Baseline 10 °C | Optimizer | Optimizer in the year model | Highest server inlet, optimizer |
+|---|---|---|---|---|
+| 15 January | 5091 kWh | 2113 kWh | 2111 kWh | 25.3 °C |
+| 15 April | 5289 kWh | 3965 kWh | 3971 kWh | 25.1 °C |
+| 15 July | 5582 kWh | 4641 kWh | 4588 kWh | 25.4 °C |
+| 15 October | 5210 kWh | 3874 kWh | 3879 kWh | 25.1 °C |
+
+Both models differ by at most 1.2 %. The table was calculated again after the corrections of Stage 7. The tank held less cold at the end of these days than at the start, so a single day looks a little too good for the optimizer. Over a year this does not matter.
+
+The first version of this check failed: the server inlet reached 27.6 °C for some minutes when the setpoints jumped. After that the ramps were added to the PLC, and the plan got the margin of 1 K.
+
+### Limits of these results
+
+- The margin and the start prices were chosen with a few days of the same year 2025 that is reported here. There is no second weather year as an independent test.
+- The months were calculated separately, each with two extra days before it. In two trials with a longer start, two days differed by less than 1 %.
+- The fans in real servers turn faster when the inlet air is warmer. The model does not include this. The mean inlet temperature is about 25.0 °C in both cases, but the optimizer goes up to 25.9 °C.
+- Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller.
+- Only energy is minimised, not the electricity price.
+
+### How to run it
+
+1. `python -m control.optimizer_run` calculates the year in three versions (long)
+2. `python stage6_report.py`, and `python stage6_report.py --live` for the four days
+3. `pytest tests/test_optimizer.py`
+
+## Stage 7: live system and scenarios
+
+Weather, optimizer, PLC and plant now run together. `live/system.py` does the same round again and again: read the weather, make a new plan every 15 minutes of process time, let the PLC do one step, move the plant forward.
+
+### Time speed-up
+
+The plant does not have to run in real time. With `--speed 30` half a minute of the plant takes one second. Without it, the system runs as fast as it can. The PLC does one step for each request and its timers count process seconds, so the speed does not change the result. If the computer is too slow for the chosen speed, no step is left out. With TwinCAT on the laptop used here, about 50 times real time was reached with steps of 1 s.
+
+### Scenarios
+
+Each scenario starts 3 hours earlier, so that the plant is settled. The weather is the measured weather of 2025. All results in this table come from the PLC program in TwinCAT (Usermode Runtime, not real-time).
+
+| Scenario | What happened | Stable again after | Highest server inlet | Limits broken |
+|---|---|---|---|---|
+| Chiller trip, 14 August, afternoon | The only running chiller fails. The next one runs after 26 s. The chilled water rises from 8 to 9 °C | 805 s | 25.1 °C | none |
+| Pump trip, same time | A chilled water pump fails. The standby pump gets its start command 2 s later. No chiller stops | 2 s | 25.1 °C | none |
+| Heatwave day, 14 August | 24 hours with up to 35 °C air temperature. The second chiller is started 4 times as planned, the PLC never has to help | no fault | 25.4 °C | none |
+| Optimizer stops for one hour, 15 April | After 60 s without heartbeat the PLC uses its safe setpoints and starts a second chiller. When the optimizer is back, the PLC follows it again | 493 s, and 605 s after the return | 25.1 °C | none |
+| Winter night, 13 January | 12 hours with free cooling only, no chiller runs | no fault | 25.2 °C | none |
+
+14 August is the day of 2025 with the highest mean wet-bulb temperature. 2 July had warmer air, but the cooling tower feels the wet-bulb temperature.
+
+Stable means for at least 5 minutes: chilled water within 0.5 K of its setpoint, server inlet not above 26 °C, and all needed chillers and pumps running. The checked limits are: server inlet 27 °C and the warning at 26.5 °C, tank between 5 and 95 %, and no chiller on without water flow.
+
+The servers hardly notice the chiller trip, but the water needs 13 minutes to get back to 8 °C. At this setpoint the pumps run slowly, so it takes long until all the water in the pipes has been replaced.
+
+![Chiller trip](../results/stage7/chiller_trip.png)
+
+![Heatwave day](../results/stage7/heatwave.png)
+
+![Optimizer stops](../results/stage7/optimizer_stops.png)
+
+The plots of the other two scenarios, all messages and all values are in `results/stage7`.
+
+The same five scenarios were also run with the Python copy of the PLC. All messages, key numbers and stored values were identical.
+
+### What the first runs showed
+
+The first runs found three mistakes, which were corrected:
+
+- When the plan changed from two chillers with charging to one chiller with discharging, the chiller stopped at once, but the tank flow needed 10 minutes to turn around. The water got too warm. Now the PLC keeps the chiller until the tank flow is reached.
+- The setpoint went down faster than one chiller could cool the water. The PLC took this for weak cooling and started another chiller. Now the setpoint waits for the water.
+- In the model the air in the hall followed the water flow at once. A pump trip gave 27.6 °C at the servers for one second, and the pump speed changed up and down every second. Real coils store heat, so a delay of 20 s was added. **This value is an assumption.** With 5 to 40 s the highest inlet in the pump trip is between 25.5 and 25.1 °C.
+
+The year results of Stage 6 do not change, because they use the steady state model and never change the tank flow that fast.
+
+### Limits
+
+- The optimizer runs in the same Python program as the plant. Its stop is simulated: no more heartbeat and no new plans.
+- Only one fault at a time was tested.
+- The faults come from the plant model. Real faults can look different, for example a sensor that shows a wrong value.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `python -m live.scenarios chiller_trip --speed 30`. Other names: `pump_trip`, `heatwave`, `optimizer_stops`, `winter_night`, `all`. Add `--copy` if TwinCAT is not installed.
+3. `python stage7_report.py` after `all` makes the table and the plots
+4. `pytest tests/test_live_system.py`
+
+## Stage 8: dashboard
+
+The dashboard shows the live system of Stage 7 as a plant screen and lets an operator work with it. Both pictures were taken with the PLC program in TwinCAT (Usermode Runtime, not real-time).
+
+![Normal operation in April with free cooling and one chiller](../results/stage8/normal_operation.jpg)
+
+![Chiller trip on a hot afternoon, the next chiller has just started](../results/stage8/chiller_trip.jpg)
+
+### What the screen shows
+
+- Plant: tower, pumps, free cooling heat exchanger, chillers, tank and server hall with their state and live values. The pipe colour is the water temperature, blue at 8 °C and orange at 24 °C. Grey pipes have no flow.
+- Top bar: PUE, cooling power, outdoor and wet-bulb temperature, operating mode, and whether the PLC follows the optimizer or works alone.
+- Plan: the 24-hour plan of the optimizer against the wet-bulb forecast. The yellow line is the current time.
+- Alarms: they stay in the list until they are acknowledged and the cause is gone.
+- Operator buttons: acknowledge, repair the faulty units, reset the trips. As in a real plant, a reset does not work while the fault is still there.
+- Without new values, for example during a restart, the drawing is dimmed and stands still, so old values do not look like live ones.
+
+### Before and after
+
+The upper part compares the electric power now with the baseline (fixed 10 °C) in the same weather. The baseline is calculated with the steady state model, so this is a rough comparison. It also does not count the cold stored in the tank: while the optimizer charges the tank, it can need more power than the baseline, and later less. The fair comparison is the full year of Stage 6, shown below it. It includes the simple rule, because most of the saving comes from free cooling and only a smaller part from planning ahead.
+
+### How it works
+
+- `dashboard/runner.py` runs plant, optimizer and PLC in one thread. Only this thread touches the PLC.
+- `dashboard/server.py` is a small FastAPI server. It sends the newest values to the browser four times per second over a WebSocket and puts the orders of the operator into a queue.
+- `dashboard/static` is the page: plain HTML, SVG and JavaScript without a framework.
+
+The server can only be reached from the same computer and refuses connections from other web pages. It has no login, so it must not be opened to a network like this.
+
+### Checks
+
+- A scenario started from the dashboard gives the same key numbers as the same scenario from the command line. This was tested with the Python copy of the PLC (pump trip).
+- Chiller trip, acknowledge, repair and reset were tested with the copy and with TwinCAT.
+- The chiller trip was run from the dashboard with TwinCAT. The result was the same as in Stage 7: stable again after 805 s, highest server inlet 25.1 °C, no limit broken.
+
+### Limits
+
+- With TwinCAT the speed 300x is not reached, see Stage 7. The screen shows the speed that is really reached. The heatwave day and the winter night are shown better with `--copy`.
+- The program has one plant. All open browser windows show and control the same one.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `python -m dashboard.server`, or `python -m dashboard.server --copy` if TwinCAT is not installed
+3. Open `http://localhost:8060`
+4. `pytest tests/test_dashboard.py`
