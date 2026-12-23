@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# TwinCAT build output and personal settings, made again by XAE
+_Boot/
+_CompileInfo/
+_Libraries/
+*.tclrs
+*.suo
+*.user
+.vs/
+*.tmc
+*.~u
+
+# Trial licences belong to one computer
+TrialLicense*
+*.bak

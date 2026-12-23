@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="MAIN" Id="{3f8997ba-8f5a-4bcb-a332-21c58f0e4a54}" SpecialFunc="None">
+    <Declaration><![CDATA[PROGRAM MAIN
+VAR
+    fbPump              : FB_Pump;
+    fbPumpSimulator     : FB_PumpSimulator;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Read the simulated inputs first, like the input image of a real PLC.
+fbPumpSimulator(
+    bRunCommand := fbPump.bRunCommand,
+    bDriveFault := GVL_Pump.bSimDriveFault,
+    bNoFeedback := GVL_Pump.bSimNoFeedback);
+
+fbPump(
+    bStart := GVL_Pump.bStartCmd,
+    bStop := GVL_Pump.bStopCmd,
+    bReset := GVL_Pump.bResetCmd,
+    bRunFeedback := fbPumpSimulator.bRunFeedback,
+    bDriveHealthy := fbPumpSimulator.bDriveHealthy);
+
+// The commands are used up. Clearing them here means Python cannot leave a
+// button pressed when it stops or loses the connection.
+GVL_Pump.bStartCmd := FALSE;
+GVL_Pump.bStopCmd := FALSE;
+GVL_Pump.bResetCmd := FALSE;
+
+// Copy the status for Python.
+GVL_Pump.bRunCommand := fbPump.bRunCommand;
+GVL_Pump.bRunning := fbPump.bRunning;
+GVL_Pump.bTripped := fbPump.bTripped;
+GVL_Pump.nTripCause := fbPump.nTripCause;
+GVL_Pump.fRunHours := fbPump.fRunHours;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_PumpSimulator" Id="{bd1dc958-dd03-42bd-bd8f-54ad251971bc}" SpecialFunc="None">
+    <Declaration><![CDATA[// Stands in for the real drive and motor in Stage 1.
+// Later the Python plant model takes over this job.
+FUNCTION_BLOCK FB_PumpSimulator
+VAR_INPUT
+    bRunCommand         : BOOL;
+    bDriveFault         : BOOL;
+    bNoFeedback         : BOOL;
+END_VAR
+VAR_OUTPUT
+    bRunFeedback        : BOOL;
+    bDriveHealthy       : BOOL;
+END_VAR
+VAR
+    fbRunUpTimer        : TON;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[bDriveHealthy := NOT bDriveFault;
+
+// The motor needs one second to run up before the drive reports it as running.
+fbRunUpTimer(IN := bRunCommand AND bDriveHealthy AND NOT bNoFeedback, PT := T#1S);
+bRunFeedback := fbRunUpTimer.Q;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

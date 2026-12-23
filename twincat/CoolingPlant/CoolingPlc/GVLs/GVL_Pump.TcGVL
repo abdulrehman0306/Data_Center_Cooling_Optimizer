@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_Pump" Id="{21a49afe-3629-4487-82d8-af931bce1561}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+// All values that Python reads or writes over ADS.
+VAR_GLOBAL
+    // Commands. Python sets them TRUE, the PLC sets them back to FALSE.
+    bStartCmd           : BOOL;
+    bStopCmd            : BOOL;
+    bResetCmd           : BOOL;
+
+    // Test switches for the simulated pump.
+    bSimDriveFault      : BOOL;   // TRUE = the drive reports a fault
+    bSimNoFeedback      : BOOL;   // TRUE = the run feedback never arrives
+
+    // Status. Python only reads these.
+    bRunCommand         : BOOL;   // PLC output to the drive
+    bRunning            : BOOL;   // command given and feedback received
+    bTripped            : BOOL;   // latched until the operator resets it
+    nTripCause          : INT;    // 0 = none, 1 = drive fault, 2 = no run feedback
+    fRunHours           : LREAL;  // running time in hours
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>
