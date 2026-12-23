@@ -24,14 +24,14 @@ jobs:
             files: tests/test_optimizer.py tests/test_live_system.py
     name: ${{ matrix.part }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
       - run: pip install -r requirements.txt
       # The table takes some minutes to calculate and depends only on these files.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: data/power_table.npz
           key: power-table-${{ hashFiles('settings.py', 'plant/*.py', 'optimizer/power_table.py') }}
