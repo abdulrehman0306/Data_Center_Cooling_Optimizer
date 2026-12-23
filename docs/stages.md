@@ -17,7 +17,7 @@ You need Windows, Python and TwinCAT 3.1 Build 4026 with these packages: `TwinCA
 
 1. Install the Python packages: `pip install -r requirements.txt`
 2. Open `twincat/CoolingPlant.sln` and create the 7-day trial licence under SYSTEM > License.
-3. Build the program and load it into the runtime: `powershell -File twincat\build_and_load.ps1 -Load`. The script prints the AMS Net ID of the runtime.
+3. Build the program and load it into the runtime: `powershell -ExecutionPolicy Bypass -File twincat\build_and_load.ps1 -Load`. The script prints the AMS Net ID of the runtime.
 4. Set the environment variable `TWINCAT_AMS_NET_ID` to that address.
 5. Run `python pump_demo.py` or `pytest`.
 
@@ -259,7 +259,7 @@ For these tests the PLC works in step mode: it does one step for each request fr
 
 ### How to run it
 
-1. `powershell -File twincat\build_and_load.ps1 -Load`
+1. `powershell -ExecutionPolicy Bypass -File twincat\build_and_load.ps1 -Load`
 2. `pytest -m "not twincat"` for the Python copy, `pytest -m twincat` for the PLC
 3. `python stage5_report.py`, or with `--copy` if TwinCAT is not installed
 
@@ -403,7 +403,7 @@ The year results of Stage 6 do not change, because they use the steady state mod
 
 ### How to run it
 
-1. `powershell -File twincat\build_and_load.ps1 -Load`
+1. `powershell -ExecutionPolicy Bypass -File twincat\build_and_load.ps1 -Load`
 2. `python -m live.scenarios chiller_trip --speed 30`. Other names: `pump_trip`, `heatwave`, `optimizer_stops`, `winter_night`, `all`. Add `--copy` if TwinCAT is not installed.
 3. `python stage7_report.py` after `all` makes the table and the plots
 4. `pytest tests/test_live_system.py`
@@ -450,7 +450,7 @@ The server can only be reached from the same computer and refuses connections fr
 
 ### How to run it
 
-1. `powershell -File twincat\build_and_load.ps1 -Load`
+1. `powershell -ExecutionPolicy Bypass -File twincat\build_and_load.ps1 -Load`
 2. `python -m dashboard.server`, or `python -m dashboard.server --copy` if TwinCAT is not installed
 3. Open `http://localhost:8060`
 4. `pytest tests/test_dashboard.py`
