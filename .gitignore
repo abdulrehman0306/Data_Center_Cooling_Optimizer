@@ -17,3 +17,6 @@ _Libraries/
 # Trial licences belong to one computer
 TrialLicense*
 *.bak
+
+# Raw weather files, made again by inputs/download_weather.py
+data/raw/
