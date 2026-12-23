@@ -35,7 +35,7 @@ In Germany there is also a legal limit. The PUE (power usage effectiveness) is t
 
 Status checked on 23 December 2026: the Bundestag passed the amendment on 10 December and the Bundesrat did not object on 18 December, but it was not yet published in the Federal Law Gazette (checked up to number 426 of 2026). Until then the values of the act apply. Sources are listed below.
 
-The simulated plant is below all four values, even with the fixed setpoints. This depends on the assumed plant and says nothing about a real site.
+The simulated plant is below all four values, even with the fixed setpoints. This depends on the assumed plant and says nothing about a real site. With other assumptions the fixed setpoints can be above 1.3, see [below](#how-much-do-the-assumptions-matter).
 
 ## How the system is split
 
@@ -118,6 +118,31 @@ Most of the saving comes from using free cooling together with a chiller, and a 
 
 ![Three days in April](results/stage6/three_days_in_april.png)
 
+### How much do the assumptions matter?
+
+The plant sizes are assumed, so the saving is not a general number. Here one assumption at a time was changed and the year was calculated again in hourly steps. This was done for the baseline and the simple rule, not for the optimizer, because each case would need a new power table and a new optimizer year.
+
+| Changed assumption | Baseline 10 °C | Simple rule 12 °C | Saving | PUE baseline / rule |
+|---|---|---|---|---|
+| **As in the project** | 1864 MWh | 1327 MWh | 28.8 % | 1.296 / 1.234 |
+| IT load 700 kW instead of 1000 kW | 1566 MWh | 1064 MWh | 32.1 % | 1.339 / 1.256 |
+| IT load 850 kW | 1705 MWh | 1142 MWh | 33.0 % | 1.312 / 1.236 |
+| Weaker cooling tower, 6 K approach instead of 4 K | 1964 MWh | 1564 MWh | 20.4 % | 1.307 / 1.261 |
+| Free cooling heat exchanger 30 % smaller | 1889 MWh | 1367 MWh | 27.7 % | 1.299 / 1.238 |
+| Hall coils 15 % smaller | 1898 MWh | 1566 MWh | 17.5 % | 1.300 / 1.261 |
+| 5 % of the hot air flows back to the servers instead of 15 % | 1861 MWh | 1258 MWh | 32.4 % | 1.295 / 1.226 |
+| 20 % of the hot air flows back | 1867 MWh | 1370 MWh | 26.6 % | 1.296 / 1.239 |
+| Hall fans 25 kW instead of 50 kW | 1618 MWh | 1069 MWh | 33.9 % | 1.267 / 1.204 |
+| Hall fans 80 kW | 2166 MWh | 1641 MWh | 24.2 % | 1.331 / 1.270 |
+| Chiller COP 5.5 instead of 6.74 | 2122 MWh | 1442 MWh | 32.0 % | 1.326 / 1.247 |
+| Condenser water of the chillers kept at 18.3 °C or above | 1864 MWh | 1335 MWh | 28.4 % | 1.296 / 1.235 |
+| Other loads 5 % of the IT load instead of 8 % | 1864 MWh | 1327 MWh | 28.8 % | 1.266 / 1.204 |
+| Other loads 12 % | 1864 MWh | 1327 MWh | 28.8 % | 1.336 / 1.274 |
+
+The saving of the simple rule stays between 17.5 and 33.9 %. The size of the cooling tower and of the hall coils matters most, because both decide how often free cooling can do the work. The PUE of the rule stays below 1.3 in all cases, the PUE of the baseline does not.
+
+The baseline is strict: it uses free cooling only below -2 °C outdoor temperature. A site that already uses more free cooling would save less.
+
 ### When something fails
 
 All five scenarios ran with TwinCAT. No limit was broken.
@@ -142,7 +167,7 @@ All five scenarios ran with TwinCAT. No limit was broken.
 - The year results use a steady state model and the Python copy of the PLC limits. Four days were also calculated with the live plant model, and both differed by at most 1.2 %.
 - The margin of 1 K and the start costs in the optimizer were chosen with a few days of the same year that is reported. There is no second weather year as an independent test.
 - The server hall has one mixed air temperature, no hot spots.
-- Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller.
+- Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller. In the optimizer year the water was below 16 °C in 29 of these hours, and below 18.3 °C in 2071. A mixing valve that keeps 18.3 °C would cost little (table above). Without such a valve the effect would be larger, and this was not calculated.
 - The chiller curves are used outside their published range when the chilled water is warmer than 12.8 °C.
 - Fans in real servers turn faster when the inlet air is warmer. This is not included, and the optimizer goes up to 25.9 °C where the baseline stays at 25.0 °C.
 - Sensors never fail, and only one fault at a time was tested. The tower fan has no standby.
@@ -189,4 +214,5 @@ Python talks to TwinCAT over ADS, the protocol of Beckhoff. On Windows the ADS r
 - `pytest -m "not twincat"`: Python only, as on GitHub
 - `pytest -m twincat`: on the PLC
 - `python -m live.scenarios chiller_trip --speed 30`: one scenario without the dashboard
+- `python sensitivity_report.py`: changes one assumption at a time
 - `python stage4_report.py` and the other report files make the tables and pictures again. The commands for the year runs are in the [notes](docs/stages.md).
