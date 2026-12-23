@@ -66,7 +66,85 @@ The prepared weather year is in the repository, so the first two commands are on
 3. `python stage2_report.py`
 4. `pytest tests/test_inputs.py`
 
+## Stage 3: plant model
+
+`plant/` is a simulation of the cooling plant in Python. It is a model with assumed equipment sizes, not measurements from a real plant.
+
+- `plant/hall.py`: heat of the servers, chilled water coils and server inlet temperature.
+- `plant/chiller.py`: chiller capacity and power from published curves.
+- `plant/pumps.py`: pump power with the affinity laws.
+- `plant/tower.py`: cooling tower with a variable speed fan.
+- `plant/heat_exchange.py`: one formula used for the coils, the free cooling heat exchanger and the tower.
+- `plant/tank.py`: chilled water storage tank with a cold and a warm layer.
+- `plant/plant.py`: connects everything and calculates the PUE.
+
+### Assumed plant
+
+All sizes are in `settings.py`. The main ones:
+
+| Part | Assumption |
+|---|---|
+| Chillers | 3 of 816 kW reference capacity, 2 on duty and 1 standby |
+| Chilled water pumps | 2 on duty, 100 m³/h and 25 m each, VFD, lowest speed 30 % |
+| Condenser water pumps | 2 on duty, 150 m³/h and 20 m each |
+| Cooling tower | 1300 kW at 21 °C wet-bulb with 4 K approach, 22 kW fan with VFD |
+| Free cooling heat exchanger | 1100 kW with 2 K between the cold ends |
+| Hall | 50 kW fans, 15 % of the hot air flows back to the server inlets |
+| Storage tank | 200 m³, at most 60 m³/h |
+| Server inlet | setpoint 25 °C, limit 27 °C (ASHRAE recommended maximum) |
+
+### Chiller
+
+![Chiller efficiency](results/stage3/chiller_cop.png)
+
+COP is the cooling power divided by the electric power. The chiller is best at about 70 % load, and colder condenser water always helps.
+
+The published curves are valid for 7.2 to 12.8 °C chilled water and 12.8 to 26.7 °C condenser water. For warmer chilled water the model keeps the value at 12.8 °C, so it probably shows slightly too much chiller power there.
+
+### Cooling tower
+
+![Tower approach](results/stage3/tower_approach.png)
+
+Stage 2 used a fixed approach of 4 K. In the plant model the approach gets larger in cold weather, because cold air can take up less water vapour. The free cooling hours of Stage 2 are therefore too optimistic: at 12 °C supply the plant model needs no chiller in 2139 hours, the Stage 2 estimate was 2917 hours.
+
+### Chilled water temperature
+
+![Power and inlet temperature](results/stage3/supply_temperature.png)
+
+Warmer chilled water saves chiller power and gives more free cooling, but the pumps must move more water. Above about 14.5 °C the pumps are at full speed and the server inlet gets warmer. At about 16.5 °C it reaches the 27 °C limit.
+
+### PUE used in this project
+
+PUE = (IT + cooling + other loads) / IT
+
+- Cooling: chillers, chilled water pumps, condenser water pumps, tower fan and hall fans.
+- Other loads (assumption): 8 % of the IT load, made of 5 % UPS losses, 2 % transformer and distribution losses and 1 % lighting.
+
+The real PUE is measured as energy over a year (ISO/IEC 30134-2). The model gives a value for each hour, and the yearly value will be calculated from the sums of energy.
+
+### Checks
+
+- Chiller, pump, heat exchanger, tank, hall warm-up and PUE are compared with hand calculations or energy balances in `tests/test_plant.py`.
+- Over all 8760 hours of the weather year at 12 °C supply, 9689.6 MWh go into the tower water and 9689.6 MWh leave through the tower. No hour has missing cooling.
+
+### What the model leaves out
+
+- Each time step is a steady state. Only the hall temperature and the tank have a memory.
+- The hall has one mixed inlet temperature, no hot spots.
+- The chiller curves do not depend on the chilled water flow, and a smallest flow through the chiller is not checked yet. At low supply temperatures the water flow is small and the return water is up to 15 K warmer than the supply.
+- The heat of UPS and transformers is not cooled by this plant.
+- Water use and frost protection of the tower are not modelled.
+
+### How to run it
+
+1. `python stage3_report.py`
+2. `pytest tests/test_plant.py`
+
 ## Data sources
 
 - Weather: Deutscher Wetterdienst (DWD), [Climate Data Center](https://opendata.dwd.de/climate_environment/CDC/), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: gaps filled and wet-bulb temperature added as described above.
 - Wet-bulb formulas: World Meteorological Organization, Guide to Instruments and Methods of Observation (WMO-No. 8).
+- Chiller curves: EnergyPlus data set [Chillers.idf](https://github.com/NREL/EnergyPlus/blob/develop/datasets/Chillers.idf), entry "ElectricEIRChiller McQuay WSC 816kW/6.74COP/Vanes" (CoolTools project, curves from data collected 1991 to 2001). Formulas: EnergyPlus Engineering Reference, [Chillers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/chillers.html).
+- Cooling tower: Merkel's theory as described in the EnergyPlus Engineering Reference, [Cooling Towers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/cooling-towers-and-evaporative-fluid-coolers.html). Influence of water and air flow: Braun, Klein, Mitchell, [Effectiveness Models for Cooling Towers and Cooling Coils](https://www.osti.gov/biblio/5770692), ASHRAE Transactions, 1989, with the typical exponent -0.6.
+- Server inlet limit: ASHRAE TC 9.9, Thermal Guidelines for Data Processing Environments, fifth edition, 2021 (recommended 18 to 27 °C for classes A1 to A4).
+- PUE: [ISO/IEC 30134-2](https://www.iso.org/standard/30134-2).

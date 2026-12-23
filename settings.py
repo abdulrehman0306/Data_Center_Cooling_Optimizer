@@ -16,3 +16,56 @@ TOWER_APPROACH_K = 4.0
 HEAT_EXCHANGER_APPROACH_K = 2.0
 # Chilled water comes back this much warmer than it was supplied.
 CHW_DELTA_T_K = 6.0
+
+# ---------------------------------------------------------------------------
+# Plant sizes. ASSUMPTION: chosen for a 1 MW hall, not taken from a real site.
+# ---------------------------------------------------------------------------
+
+WATER_HEAT_CAPACITY_KJ_PER_KG_K = 4.186
+WATER_DENSITY_KG_PER_M3 = 1000.0
+
+# Two chillers can carry the full load, the third is the standby (N+1).
+CHILLERS_INSTALLED = 3
+CHILLERS_ON_DUTY = 2
+
+# Server hall
+SERVER_INLET_LIMIT_C = 27.0       # ASHRAE recommended upper limit
+SERVER_INLET_SETPOINT_C = 25.0    # 2 K below the limit
+HALL_AIR_KW_PER_K = 110.0         # heat carried by the hall air flow per degree
+HALL_FAN_POWER_KW = 50.0          # fans of the air handlers, constant speed
+HALL_RECIRCULATION = 0.15         # share of hot exhaust air that reaches the inlets
+HALL_COIL_UA_KW_PER_K = 92.0      # coils chosen for 10/16 C water and 30/20 C air
+HALL_HEAT_STORAGE_KJ_PER_K = 10000.0  # air, racks and servers
+
+# Chilled water pumps: two on duty, each with its own VFD
+CHW_PUMP_FLOW_M3_PER_H = 100.0
+CHW_PUMP_HEAD_M = 25.0
+# Condenser water pumps: one for each running chiller, flow from the chiller data
+CW_PUMP_FLOW_M3_PER_H = 150.0
+CW_PUMP_HEAD_M = 20.0
+PUMPS_ON_DUTY = 2
+PUMP_EFFICIENCY = 0.65            # pump, motor and VFD together
+PUMP_MIN_SPEED = 0.30             # lowest speed allowed by the VFD
+
+# Cooling tower with a VFD on the fan
+TOWER_DESIGN_HEAT_KW = 1300.0
+TOWER_DESIGN_WET_BULB_C = 21.0
+TOWER_DESIGN_APPROACH_K = 4.0
+TOWER_AIR_KG_PER_S = 70.0
+TOWER_FAN_POWER_KW = 22.0
+TOWER_FAN_MIN_SPEED = 0.20
+TOWER_WATER_SETPOINT_C = 20.0     # when only the chillers run
+
+# Heat exchanger for free cooling: 1100 kW, 16/10 C on one side, 8 C on the other
+HX_UA_KW_PER_K = 344.0
+
+# Chilled water storage tank
+TANK_VOLUME_M3 = 200.0
+TANK_MAX_FLOW_M3_PER_H = 60.0
+TANK_LOSS_KW_PER_K = 0.05
+TANK_ROOM_TEMP_C = 20.0
+
+# Loads that count for the PUE but are not cooling, as a share of the IT load
+UPS_LOSS_SHARE = 0.05
+OTHER_LOSS_SHARE = 0.02           # transformers and distribution
+LIGHTING_SHARE = 0.01

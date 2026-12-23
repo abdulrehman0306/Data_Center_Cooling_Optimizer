@@ -1,0 +1,11 @@
+check,value
+hours,8760
+largest_heat_balance_error_kw,0.0
+heat_into_plant_mwh,9689.6
+heat_out_of_tower_mwh,9689.6
+largest_missing_cooling_kw,0.0
+highest_server_inlet_c,25.0
+highest_condenser_water_c,26.67
+hours_condenser_above_curve_range,0
+hours_without_chiller_plant_model,2139
+hours_without_chiller_stage2_estimate,2917
