@@ -249,7 +249,7 @@ class Setpoints:
         self.chillers = 0
         self.free_cooling = False
 
-    def step(self, optimizer, enable, remote, tank_cold_percent, step_s):
+    def step(self, optimizer, enable, remote, tank_cold_percent, chw_supply_c, step_s):
         if optimizer.nHeartbeat != self.last_heartbeat:
             self.silent_s = 0.0
         else:
@@ -271,12 +271,12 @@ class Setpoints:
                 limits.CHW_SETPOINT_MIN_C, optimizer.fChwSetpointC, limits.CHW_SETPOINT_MAX_C)
             target_flow = limit(
                 -limits.TANK_FLOW_MAX_M3H, optimizer.fTankFlowM3h, limits.TANK_FLOW_MAX_M3H)
-            self.chillers = limit(0, optimizer.nChillers, limits.UNITS_ON_DUTY)
+            requested = limit(0, optimizer.nChillers, limits.UNITS_ON_DUTY)
             self.free_cooling = optimizer.bFreeCooling
             self.limited = (
                 target_c != optimizer.fChwSetpointC
                 or target_flow != optimizer.fTankFlowM3h
-                or self.chillers != optimizer.nChillers
+                or requested != optimizer.nChillers
             )
             empty = tank_cold_percent <= limits.TANK_EMPTY_PERCENT
             full = tank_cold_percent >= limits.TANK_FULL_PERCENT
@@ -286,12 +286,18 @@ class Setpoints:
 
             change_c = limits.SETPOINT_RAMP_K_PER_MIN * step_s / 60.0
             change_flow = limits.TANK_RAMP_M3H_PER_MIN * step_s / 60.0
-            self.chw_setpoint_c += limit(-change_c, target_c - self.chw_setpoint_c, change_c)
+            water_follows = chw_supply_c <= self.chw_setpoint_c + limits.SETPOINT_HOLD_K
+            if target_c > self.chw_setpoint_c or water_follows:
+                self.chw_setpoint_c += limit(-change_c, target_c - self.chw_setpoint_c, change_c)
             self.tank_flow += limit(-change_flow, target_flow - self.tank_flow, change_flow)
+
+            # More chillers at once, fewer only when the tank flow is reached.
+            if requested >= self.chillers or abs(target_flow - self.tank_flow) < 0.1:
+                self.chillers = requested
         else:
             self.chw_setpoint_c = limits.CHW_SETPOINT_SAFE_C
             self.tank_flow = 0.0
-            self.chillers = 0
+            self.chillers = limits.UNITS_ON_DUTY
             self.free_cooling = False
             self.limited = remote and self.link_ok and not valid
 
@@ -377,7 +383,8 @@ class PlantControl:
         reset = operator.bReset
 
         # 1. Setpoints
-        sp.step(optimizer, operator.bEnable, operator.bRemote, inputs.fTankColdPercent, step_s)
+        sp.step(optimizer, operator.bEnable, operator.bRemote, inputs.fTankColdPercent,
+                inputs.fChwSupplyC, step_s)
 
         # 2. Number of chillers
         running = [c.running for c in self.chillers]
@@ -453,6 +460,12 @@ class PlantControl:
             alarm.step(condition, operator.bAcknowledge, delay_s, step_s)
 
         return self._outputs(), self._status()
+
+    def hold(self):
+        """Nothing to do in a pause, see TwinCatControl.hold."""
+
+    def close(self):
+        """Nothing to close, see TwinCatControl.close."""
 
     def _outputs(self):
         out = PlantOutputs()

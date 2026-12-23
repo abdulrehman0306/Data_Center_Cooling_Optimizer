@@ -96,6 +96,9 @@ VALVE_OPEN_S = 10.0                 # until a chiller valve lets water through
 CHILLER_START_S = 10.0              # until the chiller reports that it runs
 CHILLER_RAMP_S = 120.0              # to change the load by the full capacity
 PUMP_START_S = 1.0
+# The metal and water of the hall coils and the air on its way to the servers.
+# Without it a gap of 1 s in the water flow would be felt at once.
+HALL_COIL_DELAY_S = 20.0
 FLOW_SWITCH_CHW_M3_PER_H = 0.9 * CHILLER_MIN_FLOW_M3_PER_H
 FLOW_SWITCH_CW_M3_PER_H = 0.5 * CW_PUMP_FLOW_M3_PER_H
 

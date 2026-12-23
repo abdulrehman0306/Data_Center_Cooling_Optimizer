@@ -18,6 +18,8 @@ TANK_FULL_PERCENT = 95.0
 # New setpoints are reached as a ramp, because the plant is slow
 SETPOINT_RAMP_K_PER_MIN = 0.5
 TANK_RAMP_M3H_PER_MIN = 6.0
+# The setpoint does not fall further while the water is this much warmer
+SETPOINT_HOLD_K = 1.0
 
 # Used when the optimizer is not there
 CHW_SETPOINT_SAFE_C = 10.0

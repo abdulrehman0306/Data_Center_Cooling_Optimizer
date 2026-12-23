@@ -24,3 +24,5 @@ data/raw/
 # Calculated again when it is missing
 data/power_table.npz
 data/optimizer_runs/
+results/stage7/copy/
+results/stage7/scenarios_copy.csv

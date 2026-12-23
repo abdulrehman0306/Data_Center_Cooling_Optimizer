@@ -1,0 +1,7 @@
+scenario,pump_trip
+seconds_until_stable,2
+highest_server_inlet_c,25.12
+highest_chw_supply_c,8.0
+cooling_kwh,169.8
+mean_pue,1.242
+broken_limits,none

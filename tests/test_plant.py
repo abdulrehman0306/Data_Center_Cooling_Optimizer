@@ -91,7 +91,7 @@ def test_coils_remove_exactly_the_heat_in_steady_state():
 
 def test_hall_heats_up_without_cooling():
     # 1050 kW on 10000 kJ/K for 60 s: 1050 x 60 / 10000 = 6.3 K
-    warmer = hall.hall_step(35.0, 1000, 12.0, 0.0, 60.0)
+    warmer = hall.hall_step(35.0, 1000, 0.0, 60.0)
     assert warmer - 35.0 == pytest.approx(6.3)
 
 

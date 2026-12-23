@@ -215,7 +215,7 @@ def test_water_setpoint_is_limited(loop, sent, used):
     follow_optimizer(loop, setpoint_c=sent)
     loop.run(2)
     assert loop.status.nMode == 2
-    loop.run(750, step_s=5)     # the ramp needs up to 12 minutes
+    loop.run(1800, step_s=5)    # the ramp waits for the water, so it needs some time
     assert loop.outputs.fChwSetpointC == pytest.approx(used)
     assert loop.status.bSetpointLimited == (sent != used)
 
@@ -241,6 +241,36 @@ def test_start_of_tank_charging_does_not_warm_the_servers(running):
     follow_optimizer(running, setpoint_c=13.0, tank_flow=60.0)
     running.run(1800, step_s=5)
     assert running.highest_inlet_c < limits.INLET_WARNING_C
+
+
+def test_chiller_stops_only_when_the_tank_flow_is_reached(running):
+    running.plant.tank.cold_m3 = 120.0
+    follow_optimizer(running, setpoint_c=13.0, tank_flow=30.0)
+    running.run(3600, step_s=5)
+    running.highest_inlet_c = 0.0
+    follow_optimizer(running, setpoint_c=8.0, chillers=1, tank_flow=-30.0)
+
+    def check(now):
+        if now.outputs.fTankFlowM3h > -29.9:
+            assert len(now.chillers_running()) == 2
+        assert now.status.nHelp == 0        # the plan works, no extra chiller
+
+    running.watchers.append(check)
+    running.run(3600, step_s=5)
+    assert len(running.chillers_running()) == 1
+    assert running.highest_inlet_c < 26.0
+
+
+def test_setpoint_waits_for_the_water(running):
+    follow_optimizer(running, setpoint_c=14.0)
+    running.run(2400, step_s=5)
+    follow_optimizer(running, setpoint_c=8.0, chillers=1, tank_flow=0.0)
+    running.watchers.append(lambda now: check_setpoint_is_near(now))
+    running.run(1200, step_s=5)
+
+
+def check_setpoint_is_near(loop):
+    assert loop.plant.chw_supply_c < loop.outputs.fChwSetpointC + limits.SETPOINT_HOLD_K + 0.2
 
 
 def test_empty_tank_is_not_discharged(loop):

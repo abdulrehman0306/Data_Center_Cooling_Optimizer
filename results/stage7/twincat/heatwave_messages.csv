@@ -1,0 +1,29 @@
+time_s,message
+1805,Chiller 2: waits for water flow
+1805,Condenser water pump 2: start
+1815,Chiller 2: starting
+1825,Chiller 2: running
+10495,Chiller 2: stopping
+10525,Chiller 2: off
+10580,Condenser water pump 2: stop
+29705,Chiller 2: waits for water flow
+29705,Condenser water pump 2: start
+29715,Chiller 2: starting
+29725,Chiller 2: running
+34800,Chiller 2: stopping
+34830,Chiller 2: off
+34885,Condenser water pump 2: stop
+37805,Chiller 2: waits for water flow
+37805,Condenser water pump 2: start
+37815,Chiller 2: starting
+37825,Chiller 2: running
+54600,Chiller 2: stopping
+54630,Chiller 2: off
+54685,Condenser water pump 2: stop
+66605,Chiller 2: waits for water flow
+66605,Condenser water pump 2: start
+66615,Chiller 2: starting
+66625,Chiller 2: running
+85200,Chiller 2: stopping
+85230,Chiller 2: off
+85285,Condenser water pump 2: stop

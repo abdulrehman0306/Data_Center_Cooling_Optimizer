@@ -47,6 +47,7 @@ fbSetpoints(
     bEnable := stOperator.bEnable,
     bRemote := stOperator.bRemote,
     fTankColdPercent := stInputs.fTankColdPercent,
+    fChwSupplyC := stInputs.fChwSupplyC,
     fStepS := fStepS);
 
 // 2. How many chillers are needed?

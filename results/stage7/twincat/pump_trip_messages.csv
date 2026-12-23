@@ -1,0 +1,5 @@
+time_s,message
+60,FAULT: a running chilled water pump fails
+61,Alarm on: chilled water pump 1 tripped
+61,Chilled water pump 1: stop
+62,Chilled water pump 3: start

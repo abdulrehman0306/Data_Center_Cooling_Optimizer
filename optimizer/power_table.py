@@ -74,7 +74,9 @@ def calculate_table():
 def model_version():
     """Changes when the plant model, the settings or this file change."""
     root = Path(__file__).parent.parent
-    files = [root / "settings.py", Path(__file__)] + sorted((root / "plant").glob("*.py"))
+    # live.py is not used for the table.
+    plant_files = [f for f in sorted((root / "plant").glob("*.py")) if f.name != "live.py"]
+    files = [root / "settings.py", Path(__file__)] + plant_files
     text = b"".join(f.read_bytes() for f in files)
     return hashlib.sha256(text).hexdigest()
 

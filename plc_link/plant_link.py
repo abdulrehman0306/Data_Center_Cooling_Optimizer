@@ -19,6 +19,7 @@ class TwinCatControl:
         time.sleep(0.2)
         self.request = 0
         self.sent_step_s = None
+        self.last_request_at = 0.0
         # A handle is the address of a variable in the PLC. Asking for it once
         # saves two extra messages for every read and write.
         self.handles = {}
@@ -40,12 +41,27 @@ class TwinCatControl:
         self._write("stInputs", inputs, type(inputs))
         self._write("stOptimizer", optimizer, type(optimizer))
         self._write("stOperator", operator, type(operator))
-        if step_s != self.sent_step_s:
+        paused = time.monotonic() - self.last_request_at > 2.0
+        if step_s != self.sent_step_s or paused:
             # A longer pause ends the step mode in the PLC, so it is set again here.
             self._write("bStepMode", True, pyads.PLCTYPE_BOOL)
             self._write("fStepLengthS", step_s, pyads.PLCTYPE_LREAL)
             self.sent_step_s = step_s
+        self._request_step()
+        return self._read("stOutputs", PlantOutputs), self._read("stStatus", PlantStatus)
 
+    def hold(self):
+        """Ask for a step of 0 s. Call it every second or so during a pause.
+
+        The PLC then waits. Without requests it would go back to live mode after
+        5 s and its timers would go on without the plant.
+        """
+        self._write("bStepMode", True, pyads.PLCTYPE_BOOL)
+        self._write("fStepLengthS", 0.0, pyads.PLCTYPE_LREAL)
+        self.sent_step_s = 0.0
+        self._request_step()
+
+    def _request_step(self):
         # The request comes last, when all values are in the PLC.
         self.request += 1
         self._write("nStepRequest", self.request, pyads.PLCTYPE_UDINT)
@@ -53,7 +69,7 @@ class TwinCatControl:
         while self._read("nStepDone", pyads.PLCTYPE_UDINT) != self.request:
             if time.monotonic() > end:
                 raise TimeoutError("The PLC did not answer. Is it in run mode?")
-        return self._read("stOutputs", PlantOutputs), self._read("stStatus", PlantStatus)
+        self.last_request_at = time.monotonic()
 
     def close(self):
         self._write("bStepMode", False, pyads.PLCTYPE_BOOL)

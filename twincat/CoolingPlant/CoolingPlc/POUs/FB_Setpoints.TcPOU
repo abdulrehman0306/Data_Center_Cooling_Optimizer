@@ -8,6 +8,7 @@ VAR_INPUT
     bEnable             : BOOL;
     bRemote             : BOOL;
     fTankColdPercent    : LREAL;
+    fChwSupplyC         : LREAL;
     fStepS              : LREAL;
 END_VAR
 VAR_OUTPUT
@@ -27,6 +28,7 @@ VAR
     fTargetFlow         : LREAL;
     fMaxChangeC         : LREAL;
     fMaxChangeFlow      : LREAL;
+    nRequested          : INT;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -55,11 +57,11 @@ END_IF
 IF nMode = 2 THEN
     fTargetC := LIMIT(GVL_Limits.CHW_SETPOINT_MIN_C, stOptimizer.fChwSetpointC, GVL_Limits.CHW_SETPOINT_MAX_C);
     fTargetFlow := LIMIT(-GVL_Limits.TANK_FLOW_MAX_M3H, stOptimizer.fTankFlowM3h, GVL_Limits.TANK_FLOW_MAX_M3H);
-    nChillers := LIMIT(0, stOptimizer.nChillers, GVL_Limits.UNITS_ON_DUTY);
+    nRequested := LIMIT(0, stOptimizer.nChillers, GVL_Limits.UNITS_ON_DUTY);
     bFreeCooling := stOptimizer.bFreeCooling;
     bLimited := fTargetC <> stOptimizer.fChwSetpointC
         OR fTargetFlow <> stOptimizer.fTankFlowM3h
-        OR nChillers <> stOptimizer.nChillers;
+        OR nRequested <> stOptimizer.nChillers;
 
     // An empty tank cannot give cold water and a full one cannot take more.
     // This stop has no ramp.
@@ -72,13 +74,23 @@ IF nMode = 2 THEN
     // Ramps. A jump would leave the servers warm until pumps and tower follow.
     fMaxChangeC := GVL_Limits.SETPOINT_RAMP_K_PER_MIN * fStepS / 60.0;
     fMaxChangeFlow := GVL_Limits.TANK_RAMP_M3H_PER_MIN * fStepS / 60.0;
-    fChwSetpointC := fChwSetpointC + LIMIT(-fMaxChangeC, fTargetC - fChwSetpointC, fMaxChangeC);
+    // The setpoint waits when the water cannot follow it down. Otherwise FB_Staging
+    // would take this for weak cooling and add a chiller.
+    IF fTargetC > fChwSetpointC OR fChwSupplyC <= fChwSetpointC + GVL_Limits.SETPOINT_HOLD_K THEN
+        fChwSetpointC := fChwSetpointC + LIMIT(-fMaxChangeC, fTargetC - fChwSetpointC, fMaxChangeC);
+    END_IF
     fTankFlowM3h := fTankFlowM3h + LIMIT(-fMaxChangeFlow, fTargetFlow - fTankFlowM3h, fMaxChangeFlow);
+
+    // More chillers at once. Fewer only when the tank flow is reached, because until
+    // then the tank does not help yet or even needs cooling itself.
+    IF nRequested >= nChillers OR ABS(fTargetFlow - fTankFlowM3h) < 0.1 THEN
+        nChillers := nRequested;
+    END_IF
 ELSE
     // Safe values that work on every day of the year.
     fChwSetpointC := GVL_Limits.CHW_SETPOINT_SAFE_C;
     fTankFlowM3h := 0.0;
-    nChillers := 0;
+    nChillers := GVL_Limits.UNITS_ON_DUTY;
     bFreeCooling := FALSE;
     bLimited := bRemote AND bLinkOk AND NOT bValid;
 END_IF

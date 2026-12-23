@@ -1,0 +1,7 @@
+scenario,heatwave
+seconds_until_stable,no fault
+highest_server_inlet_c,25.39
+highest_chw_supply_c,13.0
+cooling_kwh,5578.3
+mean_pue,1.312
+broken_limits,none

@@ -52,11 +52,10 @@ def needed_flow_m3_per_h(heat_kw, chw_supply_c):
     return bisect(too_much_flow, MIN_FLOW_M3_PER_H, MAX_FLOW_M3_PER_H)
 
 
-def hall_step(return_air_c, it_load_kw, chw_supply_c, flow_m3_per_h, step_s):
+def hall_step(return_air_c, it_load_kw, cooling_kw, step_s):
     """Return air temperature after a short time step, for faults and trips.
 
     The difference between heat and cooling warms the air, racks and servers.
     """
-    cooling_kw = coil_cooling_kw(return_air_c, chw_supply_c, flow_m3_per_h)
     surplus_kw = hall_heat_kw(it_load_kw) - cooling_kw
     return return_air_c + surplus_kw * step_s / settings.HALL_HEAT_STORAGE_KJ_PER_K

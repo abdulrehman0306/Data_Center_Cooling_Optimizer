@@ -15,6 +15,7 @@ def test_heat_balance_closes_while_everything_changes():
     loop = ClosedLoop(PlantControl(), wet_bulb_c=5.0)
     loop.operator.bRemote = True
     loop.optimizer.fTankFlowM3h = -40.0
+    loop.plant.air_cooling_kw = 0.0     # warm coils, so that they store heat too
     start_kwh = loop.plant.stored_heat_kwh()
     heat_kwh = 0.0
     for second in range(1800):
@@ -55,3 +56,23 @@ def test_cooling_drops_at_the_trip_and_comes_back_slowly():
     assert loop.plant.chiller_cooling_kw == pytest.approx(before_kw / 2, rel=0.05)
     loop.run(180)
     assert loop.plant.chiller_cooling_kw > 0.95 * before_kw
+
+
+def test_short_gap_in_the_water_flow_is_damped_by_the_coils():
+    loop = ClosedLoop(PlantControl(), 1000.0, 15.0)
+    loop.run(3600, step_s=5)
+    before_c = loop.plant.server_inlet_c
+    loop.plant.chw_pump_fault[0] = True
+    loop.highest_inlet_c = 0.0
+    loop.run(120)
+    assert before_c < loop.highest_inlet_c < before_c + 1.0
+
+
+def test_pump_speed_is_calm():
+    # Without the delay of the coils the speed changed up and down every second.
+    loop = ClosedLoop(PlantControl(), 1000.0, 15.0)
+    loop.run(3600)
+    speeds = []
+    loop.watchers.append(lambda now: speeds.append(now.outputs.fChwPumpSpeed))
+    loop.run(60)
+    assert max(speeds) - min(speeds) < 0.5

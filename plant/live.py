@@ -49,7 +49,9 @@ class LivePlant:
         self.chw_pump_no_feedback = [False] * 3
         self.cw_pump_no_feedback = [False] * 3
 
-        self.cooling_load_kw = 0.0
+        self.cooling_load_kw = 0.0      # heat that the water takes from the coils
+        # Heat that the coils take from the air. At the start they are still cold.
+        self.air_cooling_kw = hall_heat_kw(it_load_kw)
         self.chiller_power_kw = 0.0
         self.chiller_cooling_kw = 0.0
         self.free_cooling_kw = 0.0
@@ -98,7 +100,6 @@ class LivePlant:
         self.cw_flow = sum(self.cw_pumps_running()) * settings.CW_PUMP_FLOW_M3_PER_H
 
         rejected_kw = 0.0
-        old_supply_c = self.chw_supply_c
         if self.chw_flow > 0:
             rejected_kw = self._cool_water(commands, step_s)
         else:
@@ -107,8 +108,7 @@ class LivePlant:
             self.chiller_load_kw = [0.0] * 3
             self.free_cooling_kw = self.chiller_power_kw = 0.0
             self.tank_flow = self.tank_gain_kwh = 0.0
-            self.return_air_c = hall_step(self.return_air_c, self.it_load_kw, old_supply_c, 0.0, step_s)
-            self.server_inlet_c = server_inlet_c(self.return_air_c, 0.0)
+        self._warm_hall(step_s)
         self._cool_tower_water(rejected_kw, commands.fFanSpeed / 100, step_s)
 
     def _cool_water(self, commands, step_s):
@@ -128,8 +128,6 @@ class LivePlant:
         cooling_kw = coil_cooling_kw(self.return_air_c, hall_supply_c, hall_flow)
         self.chw_return_c = hall_supply_c + cooling_kw / heat_flow_kw_per_k(hall_flow)
         self.cooling_load_kw = cooling_kw
-        self.server_inlet_c = server_inlet_c(self.return_air_c, cooling_kw)
-        self.return_air_c = hall_step(self.return_air_c, self.it_load_kw, hall_supply_c, hall_flow, step_s)
 
         # Water that goes back to the plant
         water_c = ((hall_flow - discharge) * self.chw_return_c + charge * self.tank.warm_c) / plant_flow
@@ -153,6 +151,14 @@ class LivePlant:
         # The water in the pipes slows the change of the supply temperature.
         self.chw_supply_c += chw * (water_c - self.chw_supply_c) * step_s / (settings.CHW_LOOP_VOLUME_M3 * KJ_PER_M3_K)
         return self.free_cooling_kw + self.chiller_cooling_kw + self.chiller_power_kw
+
+    def _warm_hall(self, step_s):
+        """The air follows the water with a delay, because the coils store heat."""
+        # The hall uses the old value here, so that no heat gets lost in a step.
+        self.return_air_c = hall_step(self.return_air_c, self.it_load_kw, self.air_cooling_kw, step_s)
+        share = step_s / settings.HALL_COIL_DELAY_S
+        self.air_cooling_kw += share * (self.cooling_load_kw - self.air_cooling_kw)
+        self.server_inlet_c = server_inlet_c(self.return_air_c, self.air_cooling_kw)
 
     def _load_chillers(self, wanted_kw, chw_temp_c, condenser_in_c, step_s):
         """Share the load between the running chillers.
@@ -188,6 +194,8 @@ class LivePlant:
         """Heat in the hall and in all water, counted from 0 C."""
         return (
             settings.HALL_HEAT_STORAGE_KJ_PER_K * self.return_air_c / 3600
+            # Coils: the more they cool the air, the colder they are.
+            - settings.HALL_COIL_DELAY_S * self.air_cooling_kw / 3600
             + settings.CHW_LOOP_VOLUME_M3 * KJ_PER_M3_K * self.chw_supply_c / 3600
             + settings.TOWER_BASIN_VOLUME_M3 * KJ_PER_M3_K * self.tower_water_c / 3600
             + self.tank.heat_content_kwh()

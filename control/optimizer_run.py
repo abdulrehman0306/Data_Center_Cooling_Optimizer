@@ -63,7 +63,8 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
         suggestion.bFreeCooling = bool(plan.free_cooling[0])
         suggestion.fTankFlowM3h = plan.tank_flow[0]
         cold_percent = 100 * tank.cold_m3 / settings.TANK_VOLUME_M3
-        plc.step(suggestion, True, True, cold_percent, step_h * 3600)
+        # In 15 minutes the water has followed, so it is at the old setpoint.
+        plc.step(suggestion, True, True, cold_percent, plc.chw_setpoint_c, step_h * 3600)
 
         starts_free_cooling = plc.free_cooling and not free_cooling
         if starts_free_cooling:

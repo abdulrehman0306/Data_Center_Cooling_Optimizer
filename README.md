@@ -229,6 +229,7 @@ All limits and times are in `GVL_Limits`. They are assumptions, not data of a re
 - When a chiller or pump trips, the standby unit is chosen in the next step.
 - The chilled water setpoint from Python is limited to 8 to 16 °C, the tank flow to 60 m³/h and the number of chillers to 2.
 - New setpoints are reached as a ramp (0.5 K per minute, tank flow 6 m³/h per minute). When the tank is charged, the chilled water pumps add its flow at once. Both were added in Stage 6, because sudden changes left the servers warm for some minutes.
+- While the setpoint goes down, it waits when the water is more than 1 K warmer. Fewer chillers run only after the tank flow has reached its new value. Both were added in Stage 7.
 - If the heartbeat of the optimizer stops for 60 s, the PLC uses 10 °C, stages the chillers by load and uses neither free cooling nor the tank.
 - If the water or the server inlet gets too warm for 2 minutes, the PLC adds a chiller, no matter what the optimizer asks for.
 - On a change to free cooling the chillers run until the tower water is cold enough. On the way back the valve closes only after the chillers have taken over.
@@ -327,10 +328,10 @@ The year run has no delays. So four days were also calculated with the live plan
 |---|---|---|---|---|
 | 15 January | 5091 kWh | 2113 kWh | 2111 kWh | 25.3 °C |
 | 15 April | 5289 kWh | 3965 kWh | 3971 kWh | 25.1 °C |
-| 15 July | 5582 kWh | 4630 kWh | 4588 kWh | 25.3 °C |
+| 15 July | 5582 kWh | 4641 kWh | 4588 kWh | 25.4 °C |
 | 15 October | 5210 kWh | 3874 kWh | 3879 kWh | 25.1 °C |
 
-Both models differ by less than 1 %. The tank held less cold at the end of these days than at the start, so a single day looks a little too good for the optimizer. Over a year this does not matter.
+Both models differ by at most 1.2 %. The table was calculated again after the corrections of Stage 7. The tank held less cold at the end of these days than at the start, so a single day looks a little too good for the optimizer. Over a year this does not matter.
 
 The first version of this check failed: the server inlet reached 27.6 °C for some minutes when the setpoints jumped. After that the ramps were added to the PLC, and the plan got the margin of 1 K.
 
@@ -347,6 +348,65 @@ The first version of this check failed: the server inlet reached 27.6 °C for so
 1. `python -m control.optimizer_run` calculates the year in three versions (long)
 2. `python stage6_report.py`, and `python stage6_report.py --live` for the four days
 3. `pytest tests/test_optimizer.py`
+
+## Stage 7: live system and scenarios
+
+Weather, optimizer, PLC and plant now run together. `live/system.py` does the same round again and again: read the weather, make a new plan every 15 minutes of process time, let the PLC do one step, move the plant forward.
+
+### Time speed-up
+
+The plant does not have to run in real time. With `--speed 30` half a minute of the plant takes one second. Without it, the system runs as fast as it can. The PLC does one step for each request and its timers count process seconds, so the speed does not change the result. If the computer is too slow for the chosen speed, no step is left out. With TwinCAT on the laptop used here, about 50 times real time was reached with steps of 1 s.
+
+### Scenarios
+
+Each scenario starts 3 hours earlier, so that the plant is settled. The weather is the measured weather of 2025. All results in this table come from the PLC program in TwinCAT (Usermode Runtime, not real-time).
+
+| Scenario | What happened | Stable again after | Highest server inlet | Limits broken |
+|---|---|---|---|---|
+| Chiller trip, 14 August, afternoon | The only running chiller fails. The next one runs after 26 s. The chilled water rises from 8 to 9 °C | 805 s | 25.1 °C | none |
+| Pump trip, same time | A chilled water pump fails. The standby pump gets its start command 2 s later. No chiller stops | 2 s | 25.1 °C | none |
+| Heatwave day, 14 August | 24 hours with up to 35 °C air temperature. The second chiller is started 4 times as planned, the PLC never has to help | no fault | 25.4 °C | none |
+| Optimizer stops for one hour, 15 April | After 60 s without heartbeat the PLC uses its safe setpoints and starts a second chiller. When the optimizer is back, the PLC follows it again | 493 s, and 605 s after the return | 25.1 °C | none |
+| Winter night, 13 January | 12 hours with free cooling only, no chiller runs | no fault | 25.2 °C | none |
+
+14 August is the day of 2025 with the highest mean wet-bulb temperature. 2 July had warmer air, but the cooling tower feels the wet-bulb temperature.
+
+Stable means for at least 5 minutes: chilled water within 0.5 K of its setpoint, server inlet not above 26 °C, and all needed chillers and pumps running. The checked limits are: server inlet 27 °C and the warning at 26.5 °C, tank between 5 and 95 %, and no chiller on without water flow.
+
+The servers hardly notice the chiller trip, but the water needs 13 minutes to get back to 8 °C. At this setpoint the pumps run slowly, so it takes long until all the water in the pipes has been replaced.
+
+![Chiller trip](results/stage7/chiller_trip.png)
+
+![Heatwave day](results/stage7/heatwave.png)
+
+![Optimizer stops](results/stage7/optimizer_stops.png)
+
+The plots of the other two scenarios, all messages and all values are in `results/stage7`.
+
+The same five scenarios were also run with the Python copy of the PLC. All messages, key numbers and stored values were identical.
+
+### What the first runs showed
+
+The first runs found three mistakes, which were corrected:
+
+- When the plan changed from two chillers with charging to one chiller with discharging, the chiller stopped at once, but the tank flow needed 10 minutes to turn around. The water got too warm. Now the PLC keeps the chiller until the tank flow is reached.
+- The setpoint went down faster than one chiller could cool the water. The PLC took this for weak cooling and started another chiller. Now the setpoint waits for the water.
+- In the model the air in the hall followed the water flow at once. A pump trip gave 27.6 °C at the servers for one second, and the pump speed changed up and down every second. Real coils store heat, so a delay of 20 s was added. **This value is an assumption.** With 5 to 40 s the highest inlet in the pump trip is between 25.5 and 25.1 °C.
+
+The year results of Stage 6 do not change, because they use the steady state model and never change the tank flow that fast.
+
+### Limits
+
+- The optimizer runs in the same Python program as the plant. Its stop is simulated: no more heartbeat and no new plans.
+- Only one fault at a time was tested.
+- The faults come from the plant model. Real faults can look different, for example a sensor that shows a wrong value.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `python -m live.scenarios chiller_trip --speed 30`. Other names: `pump_trip`, `heatwave`, `optimizer_stops`, `winter_night`, `all`. Add `--copy` if TwinCAT is not installed.
+3. `python stage7_report.py` after `all` makes the table and the plots
+4. `pytest tests/test_live_system.py`
 
 ## Data sources
 
