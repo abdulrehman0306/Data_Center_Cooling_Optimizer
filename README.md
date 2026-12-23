@@ -199,7 +199,7 @@ You need Python and TwinCAT 3.1 Build 4026 with the packages `TwinCAT.Standard.X
 
 1. `pip install -r requirements.txt`
 2. Open `twincat/CoolingPlant.sln` and create the 7-day trial licence under SYSTEM > License.
-3. `powershell -File twincat\build_and_load.ps1 -Load` builds the PLC program and loads it. It prints the AMS Net ID of the runtime.
+3. `powershell -ExecutionPolicy Bypass -File twincat\build_and_load.ps1 -Load` builds the PLC program and loads it. It prints the AMS Net ID of the runtime.
 4. Set the environment variable `TWINCAT_AMS_NET_ID` to this address.
 5. `python -m dashboard.server`, then open `http://localhost:8060`. Stop the container first, both use the same port.
 
