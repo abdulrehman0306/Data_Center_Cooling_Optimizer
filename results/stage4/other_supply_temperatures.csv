@@ -1,0 +1,5 @@
+chw_supply_temp_c,cooling_mwh,yearly_pue,free_cooling_hours,free_cooling_start_c,highest_server_inlet_c,largest_missing_cooling_kw
+8.0,1901.968,1.3003,80.0,-4.536,24.5708,0.0
+10.0,1863.9635,1.2959,354.0,-2.0346,25.0,0.0
+12.0,1776.5179,1.2857,737.0,-0.0989,25.0,0.0
+14.0,1793.8166,1.2877,957.0,0.7816,25.0145,0.0

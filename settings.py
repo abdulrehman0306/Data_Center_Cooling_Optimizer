@@ -27,6 +27,9 @@ WATER_DENSITY_KG_PER_M3 = 1000.0
 # Two chillers can carry the full load, the third is the standby (N+1).
 CHILLERS_INSTALLED = 3
 CHILLERS_ON_DUTY = 2
+# Too little water in the evaporator can freeze or trip the chiller. ASSUMPTION:
+# at least half of the flow in the chiller data set (0.01748 m3/s = 62.9 m3/h).
+CHILLER_MIN_FLOW_M3_PER_H = 31.5
 
 # Server hall
 SERVER_INLET_LIMIT_C = 27.0       # ASHRAE recommended upper limit
@@ -69,3 +72,16 @@ TANK_ROOM_TEMP_C = 20.0
 UPS_LOSS_SHARE = 0.05
 OTHER_LOSS_SHARE = 0.02           # transformers and distribution
 LIGHTING_SHARE = 0.01
+
+# ---------------------------------------------------------------------------
+# Baseline control (Stage 4). ASSUMPTION: typical fixed rules, see README.
+# ---------------------------------------------------------------------------
+
+TIME_STEP_H = 0.25                  # 15 minutes, the optimizer will use the same
+BASELINE_CHW_SUPPLY_C = 10.0        # the temperature the hall coils are chosen for
+STAGE_UP_LOAD_SHARE = 0.90          # next chiller above 90 % of the rated capacity
+STAGE_DOWN_LOAD_SHARE = 0.80        # one less if the others stay below 80 %
+CHILLER_RATED_KW = 815.8            # reference capacity in the chiller data set
+FREE_COOLING_MARGIN_K = 1.0         # back to chillers 1 K below the calculated limit
+FREE_COOLING_HYSTERESIS_K = 2.0     # free cooling starts 2 K below that
+MIN_MODE_TIME_H = 1.0               # shortest time between two changes

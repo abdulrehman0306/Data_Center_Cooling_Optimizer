@@ -131,7 +131,7 @@ The real PUE is measured as energy over a year (ISO/IEC 30134-2). The model give
 
 - Each time step is a steady state. Only the hall temperature and the tank have a memory.
 - The hall has one mixed inlet temperature, no hot spots.
-- The chiller curves do not depend on the chilled water flow, and a smallest flow through the chiller is not checked yet. At low supply temperatures the water flow is small and the return water is up to 15 K warmer than the supply.
+- The chiller curves do not depend on the chilled water flow. A bypass keeps at least 31.5 m³/h through each running chiller (assumption: half of the flow in the data set). A largest flow is not checked. At low supply temperatures the hall takes little water and its return water is up to 15 K warmer than the supply.
 - The heat of UPS and transformers is not cooled by this plant.
 - Water use and frost protection of the tower are not modelled.
 
@@ -139,6 +139,68 @@ The real PUE is measured as energy over a year (ISO/IEC 30134-2). The model give
 
 1. `python stage3_report.py`
 2. `pytest tests/test_plant.py`
+
+## Stage 4: baseline control over a full year
+
+The baseline is the simple control that the optimizer will be compared with. It runs on the same plant model, with the same weather, IT load and server inlet limit. `control/baseline.py` contains the rules and `control/year_run.py` runs the year in steps of 15 minutes. The hourly weather values are joined with straight lines.
+
+### Rules (assumptions)
+
+- Chilled water supply: always 10 °C, the temperature the hall coils are chosen for.
+- Chillers: the next one starts above 90 % of the rated capacity of the running ones. One stops when the others would stay below 80 %.
+- Free cooling: all or nothing. It starts below -2.0 °C outdoor temperature and stops above 0.0 °C.
+- Tower water: 20 °C when the chillers run. The storage tank is not used.
+
+The two free cooling temperatures are not guessed. They are calculated from the plant model for the worst case: the highest load of the year and saturated air. A site that measures only the air temperature must plan for this case.
+
+### Results
+
+| Baseline year | Value |
+|---|---|
+| Cooling energy | 1864 MWh |
+| of this chillers | 1130 MWh |
+| of this hall fans | 438 MWh |
+| of this water pumps | 227 MWh |
+| of this tower fan | 69 MWh |
+| IT energy (assumed load) | 8635 MWh |
+| Yearly PUE | 1.296 |
+| Free cooling | 354.5 h |
+| Highest server inlet temperature | 25.0 °C |
+
+![Cooling energy per month](results/stage4/cooling_energy_per_month.png)
+
+Two chillers run whenever free cooling is off, because the load is always above the rated capacity of one chiller.
+
+### Other fixed supply temperatures
+
+The choice of 10 °C matters for the comparison, so other fixed values were tried with hourly steps:
+
+| Supply | Cooling energy | Yearly PUE | Free cooling |
+|---|---|---|---|
+| 8 °C | 1902 MWh | 1.300 | 80 h |
+| 10 °C | 1864 MWh | 1.296 | 354 h |
+| 12 °C | 1777 MWh | 1.286 | 737 h |
+| 14 °C | 1794 MWh | 1.288 | 957 h |
+
+Part of a later saving could also be reached by only changing the fixed setpoint to 12 °C. The optimizer will be compared with both.
+
+### Legal PUE limit
+
+The German Energy Efficiency Act (EnEfG, § 11) limits the PUE of data centers that started operation before 1 July 2026. Status checked on 23 December 2026:
+
+| | from 1 July 2027 | from 1 July 2030 (yearly average) |
+|---|---|---|
+| Act of 13 November 2023 | 1.5 | 1.3 |
+| Amendment passed in December 2026 | 1.6 | 1.4 |
+
+The Bundestag passed the amendment on 10 December 2026 and the Bundesrat did not object on 18 December 2026. It takes effect on the day after it is published in the Federal Law Gazette. No publication was found by the date of the check.
+
+The PUE of the baseline is below these limits, but it depends on the assumed plant and on the assumed 8 % for other loads. It says nothing about a real site.
+
+### How to run it
+
+1. `python stage4_report.py`
+2. `pytest tests/test_baseline.py`
 
 ## Data sources
 
@@ -148,3 +210,4 @@ The real PUE is measured as energy over a year (ISO/IEC 30134-2). The model give
 - Cooling tower: Merkel's theory as described in the EnergyPlus Engineering Reference, [Cooling Towers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/cooling-towers-and-evaporative-fluid-coolers.html). Influence of water and air flow: Braun, Klein, Mitchell, [Effectiveness Models for Cooling Towers and Cooling Coils](https://www.osti.gov/biblio/5770692), ASHRAE Transactions, 1989, with the typical exponent -0.6.
 - Server inlet limit: ASHRAE TC 9.9, Thermal Guidelines for Data Processing Environments, fifth edition, 2021 (recommended 18 to 27 °C for classes A1 to A4).
 - PUE: [ISO/IEC 30134-2](https://www.iso.org/standard/30134-2).
+- PUE limits: [EnEfG § 11](https://www.gesetze-im-internet.de/enefg/__11.html), and for the amendment Bundesrat documents [733/26](https://dserver.bundestag.de/brd/2026/0733-26.pdf) and [733/26 (Beschluss)](https://dserver.bundestag.de/brd/2026/0733-26B.pdf).

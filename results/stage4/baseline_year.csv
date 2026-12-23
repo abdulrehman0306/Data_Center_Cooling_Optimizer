@@ -1,0 +1,17 @@
+name,value
+it_mwh,8635.2
+cooling_mwh,1863.9014
+other_mwh,690.816
+chiller_mwh,1129.8191
+chw_pump_mwh,6.6721
+cw_pump_mwh,220.3477
+tower_fan_mwh,69.0626
+hall_fan_mwh,438.0
+yearly_pue,1.2958
+free_cooling_hours,354.5
+highest_server_inlet_c,25.0
+largest_missing_cooling_kw,0.0
+mode_changes,48.0
+free_cooling_start_c,-2.0346
+free_cooling_stop_c,-0.0346
+share_of_time_with_2_chillers,0.9595

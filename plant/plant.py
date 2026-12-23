@@ -96,10 +96,16 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
     hall_return_c = hall_supply_c + heat_kw / heat_flow_kw_per_k(hall_flow)
 
     # The plant cools what the hall sends back, plus the water for charging.
-    plant_flow = hall_flow + charge - discharge
-    plant_return_c = hall_return_c
-    if charge > 0:
-        plant_return_c = (hall_flow * hall_return_c + charge * tank.warm_c) / plant_flow
+    warm_flow = hall_flow + charge - discharge
+    # If the hall takes less water than the running chillers need, a bypass valve
+    # sends some cold water straight back to them.
+    bypass_flow = max(chillers_on * settings.CHILLER_MIN_FLOW_M3_PER_H - warm_flow, 0.0)
+    plant_flow = warm_flow + bypass_flow
+    plant_return_c = (
+        (hall_flow - discharge) * hall_return_c
+        + charge * (tank.warm_c if tank else 0.0)
+        + bypass_flow * chw_supply_c
+    ) / plant_flow
     chw_flow = heat_flow_kw_per_k(plant_flow)
     cooling_kw = chw_flow * (plant_return_c - chw_supply_c)
 
@@ -135,6 +141,7 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
     result["missing_cooling_kw"] = cooling_kw - result["free_cooling_kw"] - result["chiller_cooling_kw"]
     result["hall_flow_m3_per_h"] = hall_flow
     result["plant_flow_m3_per_h"] = plant_flow
+    result["bypass_flow_m3_per_h"] = bypass_flow
     result["hall_supply_c"] = hall_supply_c
     result["hall_return_c"] = hall_return_c
     result["plant_return_c"] = plant_return_c

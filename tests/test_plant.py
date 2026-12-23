@@ -160,3 +160,12 @@ def test_warmer_water_needs_more_flow_and_then_warms_the_servers():
 def test_one_chiller_too_few_shows_missing_cooling():
     r = plant_step(1050, 23.0, 8.0, 1, False)
     assert r["missing_cooling_kw"] > 100
+
+
+def test_bypass_keeps_the_smallest_flow_through_the_chillers():
+    # At 8 C the hall takes only 60 m3/h, two chillers need 2 x 31.5 = 63 m3/h.
+    r = plant_step(1000, 14.0, 8.0, 2, False)
+    assert r["hall_flow_m3_per_h"] == pytest.approx(60, abs=0.01)
+    assert r["plant_flow_m3_per_h"] == pytest.approx(63)
+    # The bypass moves water but no heat, so the chillers cool the same heat.
+    assert r["cooling_needed_kw"] == pytest.approx(r["heat_kw"], rel=0.0001)
