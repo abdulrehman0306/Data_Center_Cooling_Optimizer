@@ -61,6 +61,12 @@ class LivePlant:
         self.chw_flow = 0.0
         self.cw_flow = 0.0
 
+        # Only for the dashboard: water temperatures between the units.
+        self.chiller_unit_power_kw = [0.0] * 3
+        self.chiller_inlet_c = self.chw_return_c
+        self.condenser_in_c = self.tower_water_c
+        self.tower_return_c = self.tower_water_c
+
     # --- Which equipment really runs -------------------------------------------
 
     def _running(self, on_s, start_s, fault, no_feedback):
@@ -106,6 +112,7 @@ class LivePlant:
             # Without flow nothing is cooled and the hall heats up.
             self.cooling_load_kw = self.chiller_cooling_kw = 0.0
             self.chiller_load_kw = [0.0] * 3
+            self.chiller_unit_power_kw = [0.0] * 3
             self.free_cooling_kw = self.chiller_power_kw = 0.0
             self.tank_flow = self.tank_gain_kwh = 0.0
         self._warm_hall(step_s)
@@ -142,6 +149,7 @@ class LivePlant:
             water_c -= self.free_cooling_kw / chw
             condenser_in_c += self.free_cooling_kw / cw
 
+        self.chiller_inlet_c, self.condenser_in_c = water_c, condenser_in_c
         wanted_kw = max(chw * (water_c - commands.fChwSetpointC), 0.0)
         self._load_chillers(wanted_kw, commands.fChwSetpointC, condenser_in_c, step_s)
         water_c -= self.chiller_cooling_kw / chw
@@ -173,17 +181,20 @@ class LivePlant:
         self.chiller_cooling_kw = self.chiller_power_kw = 0.0
         for i in UNITS:
             if not running[i]:
-                self.chiller_load_kw[i] = 0.0
+                self.chiller_load_kw[i] = self.chiller_unit_power_kw[i] = 0.0
                 continue
             old_kw = self.chiller_load_kw[i]
             self.chiller_load_kw[i] = min(max(share_kw, old_kw - change_kw), old_kw + change_kw)
             self.chiller_cooling_kw += self.chiller_load_kw[i]
-            self.chiller_power_kw += chiller_power_kw(self.chiller_load_kw[i], chw_temp_c, condenser_in_c)
+            self.chiller_unit_power_kw[i] = chiller_power_kw(self.chiller_load_kw[i], chw_temp_c, condenser_in_c)
+            self.chiller_power_kw += self.chiller_unit_power_kw[i]
 
     def _cool_tower_water(self, rejected_kw, fan_speed, step_s):
         self.tower_heat_kw = 0.0
+        self.tower_return_c = self.tower_water_c
         if self.cw_flow > 0:
             cw = heat_flow_kw_per_k(self.cw_flow)
+            self.tower_return_c = self.tower_water_c + rejected_kw / cw
             if self.fan_running():
                 water_in_c = self.tower_water_c + rejected_kw / cw
                 self.tower_heat_kw = tower_heat_kw(water_in_c, self.wet_bulb_c, cw, fan_speed, TOWER_UA_KW_PER_K)

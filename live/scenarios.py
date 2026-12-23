@@ -138,45 +138,81 @@ def warm_up(system, seconds=WARM_UP_H * 3600):
     system.energy_kwh = 0.0
 
 
-def run_scenario(name, control, planner=None, speed=0, hours=None):
-    """Run one scenario. Returns (summary, messages, values)."""
-    scenario = SCENARIOS[name]
-    begin = pd.Timestamp(scenario.begin) - pd.Timedelta(hours=WARM_UP_H)
-    system = LiveSystem(control, begin, planner)
-    warm_up(system)
-    begin_s = system.time_s
-    judge = Judge()
-    actions = list(scenario.actions)
-    pace = Pace(speed)
-    rows = []
-    hours = hours or scenario.hours
-    for _ in range(round(hours * 3600 / scenario.step_s)):
-        if actions and system.time_s - begin_s >= actions[0][0]:
-            _, text, action = actions.pop(0)
-            judge.start_event(system.time_s)
+class ScenarioRun:
+    """One scenario on a live system that is already warmed up.
+
+    Used by the command line and by the dashboard, so both do the same.
+    """
+
+    def __init__(self, name, system):
+        self.name = name
+        self.scenario = SCENARIOS[name]
+        self.system = system
+        self.begin_s = system.time_s
+        self.begin_kwh = system.energy_kwh
+        self.judge = Judge()
+        self.actions = list(self.scenario.actions)
+        self.pue_sum = 0.0
+        self.steps = 0
+
+    @property
+    def seconds(self):
+        """Seconds since the scenario began."""
+        return self.system.time_s - self.begin_s
+
+    def is_over(self):
+        return self.seconds >= self.scenario.hours * 3600
+
+    def step(self):
+        """One step of the live system, with the fault if it is time for it."""
+        system, step_s = self.system, self.scenario.step_s
+        if self.actions and self.seconds >= self.actions[0][0]:
+            _, text, action = self.actions.pop(0)
+            self.judge.start_event(system.time_s)
             system.log.add(system.time_s, text)
             action(system)
-        system.step(scenario.step_s)
-        judge.look(system, scenario.step_s)
+        system.step(step_s)
+        self.judge.look(system, step_s)
+        self.pue_sum += system.values()["pue"]
+        self.steps += 1
+
+    def summary(self):
+        judge = self.judge
+        return {
+            "scenario": self.name,
+            "seconds_until_stable": " / ".join(
+                "never" if s is None else f"{s:.0f}" for s in judge.stable_after_s) or "no fault",
+            "highest_server_inlet_c": round(judge.highest_inlet_c, 2),
+            "highest_chw_supply_c": round(judge.highest_supply_c, 2),
+            "cooling_kwh": round(self.system.energy_kwh - self.begin_kwh, 1),
+            "mean_pue": round(self.pue_sum / max(self.steps, 1), 3),
+            "broken_limits": "; ".join(f"{k} ({v:.0f} s)" for k, v in judge.broken.items()) or "none",
+        }
+
+
+def scenario_start(name):
+    """Start time of the live system, some hours before the scenario."""
+    return pd.Timestamp(SCENARIOS[name].begin) - pd.Timedelta(hours=WARM_UP_H)
+
+
+def run_scenario(name, control, planner=None, speed=0, hours=None):
+    """Run one scenario. Returns (summary, messages, values)."""
+    system = LiveSystem(control, scenario_start(name), planner)
+    warm_up(system)
+    run = ScenarioRun(name, system)
+    pace = Pace(speed)
+    rows = []
+    while run.seconds < (hours or run.scenario.hours) * 3600:
+        run.step()
         rows.append(system.values())
-        pace.wait(scenario.step_s)
+        pace.wait(run.scenario.step_s)
 
     values = pd.DataFrame(rows)
-    values["time_s"] -= begin_s
+    values["time_s"] -= run.begin_s
     messages = pd.DataFrame(
-        [(round(time_s - begin_s), text) for time_s, text in system.log.events],
+        [(round(time_s - run.begin_s), text) for time_s, text in system.log.events],
         columns=["time_s", "message"])
-    summary = {
-        "scenario": name,
-        "seconds_until_stable": " / ".join(
-            "never" if s is None else f"{s:.0f}" for s in judge.stable_after_s) or "no fault",
-        "highest_server_inlet_c": round(judge.highest_inlet_c, 2),
-        "highest_chw_supply_c": round(judge.highest_supply_c, 2),
-        "cooling_kwh": round(system.energy_kwh, 1),
-        "mean_pue": round(values["pue"].mean(), 3),
-        "broken_limits": "; ".join(f"{k} ({v:.0f} s)" for k, v in judge.broken.items()) or "none",
-    }
-    return summary, messages, values
+    return run.summary(), messages, values
 
 
 def make_control(use_copy):

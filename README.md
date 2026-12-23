@@ -408,6 +408,53 @@ The year results of Stage 6 do not change, because they use the steady state mod
 3. `python stage7_report.py` after `all` makes the table and the plots
 4. `pytest tests/test_live_system.py`
 
+## Stage 8: dashboard
+
+The dashboard shows the live system of Stage 7 as a plant screen and lets an operator work with it. Both pictures were taken with the PLC program in TwinCAT (Usermode Runtime, not real-time).
+
+![Normal operation in April with free cooling and one chiller](results/stage8/normal_operation.jpg)
+
+![Chiller trip on a hot afternoon, the next chiller has just started](results/stage8/chiller_trip.jpg)
+
+### What the screen shows
+
+- Plant: tower, pumps, free cooling heat exchanger, chillers, tank and server hall with their state and live values. The pipe colour is the water temperature, blue at 8 °C and orange at 24 °C. Grey pipes have no flow.
+- Top bar: PUE, cooling power, outdoor and wet-bulb temperature, operating mode, and whether the PLC follows the optimizer or works alone.
+- Plan: the 24-hour plan of the optimizer against the wet-bulb forecast. The yellow line is the current time.
+- Alarms: they stay in the list until they are acknowledged and the cause is gone.
+- Operator buttons: acknowledge, repair the faulty units, reset the trips. As in a real plant, a reset does not work while the fault is still there.
+- Without new values, for example during a restart, the drawing is dimmed and stands still, so old values do not look like live ones.
+
+### Before and after
+
+The upper part compares the electric power now with the baseline (fixed 10 °C) in the same weather. The baseline is calculated with the steady state model, so this is a rough comparison. It also does not count the cold stored in the tank: while the optimizer charges the tank, it can need more power than the baseline, and later less. The fair comparison is the full year of Stage 6, shown below it. It includes the simple rule, because most of the saving comes from free cooling and only a smaller part from planning ahead.
+
+### How it works
+
+- `dashboard/runner.py` runs plant, optimizer and PLC in one thread. Only this thread touches the PLC.
+- `dashboard/server.py` is a small FastAPI server. It sends the newest values to the browser four times per second over a WebSocket and puts the orders of the operator into a queue.
+- `dashboard/static` is the page: plain HTML, SVG and JavaScript without a framework.
+
+The server can only be reached from the same computer and refuses connections from other web pages. It has no login, so it must not be opened to a network like this.
+
+### Checks
+
+- A scenario started from the dashboard gives the same key numbers as the same scenario from the command line. This was tested with the Python copy of the PLC (pump trip).
+- Chiller trip, acknowledge, repair and reset were tested with the copy and with TwinCAT.
+- The chiller trip was run from the dashboard with TwinCAT. The result was the same as in Stage 7: stable again after 805 s, highest server inlet 25.1 °C, no limit broken.
+
+### Limits
+
+- With TwinCAT the speed 300x is not reached, see Stage 7. The screen shows the speed that is really reached. The heatwave day and the winter night are shown better with `--copy`.
+- The program has one plant. All open browser windows show and control the same one.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `python -m dashboard.server`, or `python -m dashboard.server --copy` if TwinCAT is not installed
+3. Open `http://localhost:8060`
+4. `pytest tests/test_dashboard.py`
+
 ## Data sources
 
 - Weather: Deutscher Wetterdienst (DWD), [Climate Data Center](https://opendata.dwd.de/climate_environment/CDC/), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: gaps filled and wet-bulb temperature added as described above.

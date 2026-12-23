@@ -30,6 +30,7 @@ class LiveSystem:
         self.planner = planner or Planner()
         self.forecast = Forecast(self.inputs, with_error=True)
         self.plan = None
+        self.plan_forecast = None       # (wet-bulb, IT load) of this plan
         self.plan_made_at_s = None
         self.optimizer_on = True
         self.energy_kwh = 0.0
@@ -70,6 +71,7 @@ class LiveSystem:
         loop.optimizer.bFreeCooling = bool(plan.free_cooling[0])
         loop.optimizer.fTankFlowM3h = plan.tank_flow[0]
         self.plan = plan
+        self.plan_forecast = (wet_bulbs, loads)
         self.plan_made_at_s = self.time_s
 
     def stop_optimizer(self):
@@ -121,7 +123,7 @@ class LiveSystem:
 class Pace:
     """Keeps process time at a chosen multiple of real time.
 
-    speed 60 = one minute of the plant in one second. speed 0 = as fast as
+    speed 30 = 30 seconds of the plant in one second. speed 0 = as fast as
     possible. If the computer is too slow for the speed, the system only gets
     slower. No step is left out, so the result stays the same.
     """
