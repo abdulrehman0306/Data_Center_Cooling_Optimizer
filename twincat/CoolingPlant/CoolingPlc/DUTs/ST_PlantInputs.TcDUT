@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_PlantInputs" Id="{9f74e04d-f93c-5cf4-9c0a-8025e0d54bc4}">
+    <Declaration><![CDATA[{attribute 'pack_mode' := '8'}
+// Sensors and feedbacks. A real plant would connect these to input terminals.
+TYPE ST_PlantInputs :
+STRUCT
+    fChwSupplyC         : LREAL;    // chilled water to the hall
+    fChwReturnC         : LREAL;    // chilled water from the hall
+    fTowerWaterC        : LREAL;    // water from the cooling tower
+    fServerInletC       : LREAL;    // air at the server inlets
+    fCoolingLoadKw      : LREAL;    // from flow and temperature difference
+    fTankColdPercent    : LREAL;    // cold water in the storage tank
+    // Healthy = FALSE is a fault, so a broken wire also counts as a fault.
+    bChillerHealthy     : ARRAY[1..3] OF BOOL;
+    bChillerFeedback    : ARRAY[1..3] OF BOOL;
+    bChwFlow            : ARRAY[1..3] OF BOOL;  // flow switch, evaporator
+    bCwFlow             : ARRAY[1..3] OF BOOL;  // flow switch, condenser
+    bChwPumpHealthy     : ARRAY[1..3] OF BOOL;
+    bChwPumpFeedback    : ARRAY[1..3] OF BOOL;
+    bCwPumpHealthy      : ARRAY[1..3] OF BOOL;
+    bCwPumpFeedback     : ARRAY[1..3] OF BOOL;
+    bFanHealthy         : BOOL;
+    bFanFeedback        : BOOL;
+    bOnline             : BOOL;     // TRUE = the values above are real
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

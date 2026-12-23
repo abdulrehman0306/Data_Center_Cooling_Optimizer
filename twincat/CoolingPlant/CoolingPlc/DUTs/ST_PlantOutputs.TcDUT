@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_PlantOutputs" Id="{fbb42e80-ad70-5f49-9773-da3e340d82b8}">
+    <Declaration><![CDATA[{attribute 'pack_mode' := '8'}
+// Commands. A real plant would connect these to output terminals.
+TYPE ST_PlantOutputs :
+STRUCT
+    fChwSetpointC       : LREAL;
+    fTankFlowM3h        : LREAL;
+    fChwPumpSpeed       : LREAL;    // percent
+    fFanSpeed           : LREAL;    // percent
+    bChillerRun         : ARRAY[1..3] OF BOOL;
+    bChillerValve       : ARRAY[1..3] OF BOOL;
+    bChwPumpRun         : ARRAY[1..3] OF BOOL;
+    bCwPumpRun          : ARRAY[1..3] OF BOOL;
+    bFanRun             : BOOL;
+    bFreeCoolingValve   : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Staging" Id="{c0596038-9a58-5135-980e-bba5a2b36c90}" SpecialFunc="None">
+    <Declaration><![CDATA[// Decides how many chillers are needed and when the free cooling valve opens.
+FUNCTION_BLOCK FB_Staging
+VAR_INPUT
+    nMode               : INT;
+    nRequested          : INT;      // from the optimizer
+    bFreeCooling        : BOOL;     // from the optimizer
+    nRunning            : INT;      // chillers that run now
+    fChwSetpointC       : LREAL;
+    fChwSupplyC         : LREAL;
+    fChwReturnC         : LREAL;
+    fTowerWaterC        : LREAL;
+    fServerInletC       : LREAL;
+    fCoolingLoadKw      : LREAL;
+    fStepS              : LREAL;
+END_VAR
+VAR_OUTPUT
+    nNeeded             : INT;
+    nHelp               : INT;
+    bValveOpen          : BOOL;     // free cooling heat exchanger
+END_VAR
+VAR
+    nByLoad             : INT := GVL_Limits.UNITS_ON_DUTY;
+    nWithoutFreeCooling : INT;
+    bReady              : BOOL;     // free cooling can work without chillers
+    bTooWarm            : BOOL;
+    fbTooWarm           : FB_ProcessTimer;
+    fbGoodAgain         : FB_ProcessTimer;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Staging by load: used without the optimizer and while free cooling is not ready.
+IF fCoolingLoadKw > GVL_Limits.STAGE_UP_SHARE * GVL_Limits.CHILLER_RATED_KW * nByLoad THEN
+    nByLoad := nByLoad + 1;
+ELSIF fCoolingLoadKw < GVL_Limits.STAGE_DOWN_SHARE * GVL_Limits.CHILLER_RATED_KW * (nByLoad - 1) THEN
+    nByLoad := nByLoad - 1;
+END_IF
+nByLoad := LIMIT(1, nByLoad, GVL_Limits.UNITS_ON_DUTY);
+
+// Help: if the water or the servers get too warm, the PLC adds a chiller, no
+// matter what the optimizer wants.
+bTooWarm := fChwSupplyC > fChwSetpointC + GVL_Limits.SUPPLY_TOO_WARM_K
+    OR fServerInletC > GVL_Limits.INLET_WARNING_C;
+fbTooWarm(bIn := bTooWarm AND nMode = 2, fSetS := GVL_Limits.HELP_DELAY_S, fStepS := fStepS);
+fbGoodAgain(bIn := NOT bTooWarm, fSetS := GVL_Limits.HELP_RELEASE_S, fStepS := fStepS);
+IF nMode <> 2 OR fbGoodAgain.bDone THEN
+    nHelp := 0;
+ELSIF fbTooWarm.bDone THEN
+    nHelp := MIN(nHelp + 1, GVL_Limits.UNITS_ON_DUTY);
+    // Give the added chiller time before the next one is added.
+    fbTooWarm(bIn := FALSE);
+END_IF
+
+// Chillers that are needed when free cooling does not help.
+nWithoutFreeCooling := nByLoad;
+IF nMode = 2 AND NOT bFreeCooling THEN
+    // At least one chiller must run, also when the optimizer asks for none.
+    nWithoutFreeCooling := MAX(nRequested, 1) + nHelp;
+END_IF
+nWithoutFreeCooling := MIN(nWithoutFreeCooling, GVL_Limits.UNITS_ON_DUTY);
+
+// The heat exchanger must cool the return water, not warm it. So the valve
+// waits until the tower water is cold enough.
+IF nMode = 0 OR fTowerWaterC >= fChwReturnC THEN
+    bValveOpen := FALSE;
+ELSIF bFreeCooling AND fTowerWaterC < fChwReturnC - GVL_Limits.FREE_COOLING_OPEN_K THEN
+    bValveOpen := TRUE;
+ELSIF NOT bFreeCooling AND nRunning >= nWithoutFreeCooling THEN
+    // Free cooling goes on until enough chillers have taken over.
+    bValveOpen := FALSE;
+END_IF
+
+// The tower basin needs time to get cold. The chillers go on until then, else
+// the hall gets warm and the chillers must start again a few minutes later.
+IF NOT bFreeCooling OR NOT bValveOpen THEN
+    bReady := FALSE;
+ELSIF fTowerWaterC < fChwSetpointC - GVL_Limits.FREE_COOLING_READY_K THEN
+    bReady := TRUE;
+END_IF
+
+IF nMode = 0 THEN
+    nNeeded := 0;
+ELSIF bFreeCooling AND bValveOpen AND (bReady OR nRequested > 0) THEN
+    nNeeded := MIN(nRequested + nHelp, GVL_Limits.UNITS_ON_DUTY);
+ELSE
+    nNeeded := nWithoutFreeCooling;
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

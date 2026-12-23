@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_ProcessTimer" Id="{9a974847-da0c-5e9a-87e1-6cde62d9fc66}" SpecialFunc="None">
+    <Declaration><![CDATA[// On-delay timer like TON, but it counts process seconds. The caller says how
+// much time passed since the last call.
+FUNCTION_BLOCK FB_ProcessTimer
+VAR_INPUT
+    bIn                 : BOOL;
+    fSetS               : LREAL;
+    fStepS              : LREAL;
+END_VAR
+VAR_OUTPUT
+    bDone               : BOOL;
+    fElapsedS           : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[IF bIn THEN
+    fElapsedS := fElapsedS + fStepS;
+ELSE
+    fElapsedS := 0.0;
+END_IF
+bDone := bIn AND fElapsedS >= fSetS;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

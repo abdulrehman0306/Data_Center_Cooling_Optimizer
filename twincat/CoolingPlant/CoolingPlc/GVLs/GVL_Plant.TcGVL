@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_Plant" Id="{b6ef4902-38c5-5262-874c-b8a0cb6c6e0c}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+// The interface to Python. Python writes the first three groups, the PLC writes
+// the last two.
+VAR_GLOBAL
+    stInputs            : ST_PlantInputs;       // sensors and feedbacks of the plant
+    stOptimizer         : ST_OptimizerSetpoints;
+    stOperator          : ST_OperatorCommands;
+    stOutputs           : ST_PlantOutputs;      // commands to the plant
+    stStatus            : ST_PlantStatus;       // for the dashboard and the tests
+
+    // Step mode for tests: the PLC does one step for each new request number.
+    bStepMode           : BOOL;
+    nStepRequest        : UDINT;
+    nStepDone           : UDINT;
+    fStepLengthS        : LREAL := 1.0;
+
+    // Live mode: process seconds for each real second.
+    fTimeScale          : LREAL := 1.0;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

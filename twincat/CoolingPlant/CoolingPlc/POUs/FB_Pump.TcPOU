@@ -2,16 +2,16 @@
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_Pump" Id="{566f948f-d751-4c73-9647-9b5ad09effed}" SpecialFunc="None">
     <Declaration><![CDATA[// Control of one pump with a drive.
-// The pump must be started again by the operator after a trip. It never
-// restarts by itself when the trip is reset.
+// It starts on the rising edge of bStart, so a reset alone never starts it.
 FUNCTION_BLOCK FB_Pump
 VAR_INPUT
-    bStart              : BOOL;   // start button, acts on the rising edge
-    bStop               : BOOL;   // stop button, always wins over start
+    bStart              : BOOL;   // start command, acts on the rising edge
+    bStop               : BOOL;   // stop command, always wins over start
     bReset              : BOOL;   // trip reset, acts on the rising edge
     bRunFeedback        : BOOL;   // drive reports that the motor turns
     bDriveHealthy       : BOOL;   // FALSE = fault, so a broken wire also trips
-    tFeedbackTimeout    : TIME := T#3S;
+    fFeedbackTimeoutS   : LREAL := 3.0;
+    fStepS              : LREAL;  // time since the last call
 END_VAR
 VAR_OUTPUT
     bRunCommand         : BOOL;
@@ -23,9 +23,7 @@ END_VAR
 VAR
     fbStartEdge         : R_TRIG;
     fbResetEdge         : R_TRIG;
-    fbFeedbackTimer     : TON;
-    tNow                : TIME;
-    tLastCycle          : TIME;
+    fbFeedbackTimer     : FB_ProcessTimer;
 END_VAR
 VAR PERSISTENT
     fRunSeconds         : LREAL;  // kept when the PLC is shut down normally
@@ -38,7 +36,7 @@ fbResetEdge(CLK := bReset);
 
 // The drive was told to run but the motor does not turn. This covers a pump
 // that never starts and a pump that stops while it should run.
-fbFeedbackTimer(IN := bRunCommand AND NOT bRunFeedback, PT := tFeedbackTimeout);
+fbFeedbackTimer(bIn := bRunCommand AND NOT bRunFeedback, fSetS := fFeedbackTimeoutS, fStepS := fStepS);
 
 // Reset comes before the trip check. If the fault is still there, the check
 // below trips the pump again in the same cycle.
@@ -52,7 +50,7 @@ IF NOT bTripped THEN
     IF NOT bDriveHealthy THEN
         bTripped := TRUE;
         nTripCause := 1;
-    ELSIF fbFeedbackTimer.Q THEN
+    ELSIF fbFeedbackTimer.bDone THEN
         bTripped := TRUE;
         nTripCause := 2;
     END_IF
@@ -67,13 +65,10 @@ END_IF
 
 bRunning := bRunCommand AND bRunFeedback;
 
-// Run hours for maintenance. The real time between two cycles is added, so
-// the counter stays right when a cycle comes late.
-tNow := TIME();
+// Run hours for maintenance.
 IF bRunning THEN
-    fRunSeconds := fRunSeconds + TIME_TO_LREAL(tNow - tLastCycle) / 1000.0;
+    fRunSeconds := fRunSeconds + fStepS;
 END_IF
-tLastCycle := tNow;
 fRunHours := fRunSeconds / 3600.0;
 ]]></ST>
     </Implementation>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_PlantStatus" Id="{90c7b983-b208-5706-ad47-145547743f76}">
+    <Declaration><![CDATA[{attribute 'pack_mode' := '8'}
+// Status for the dashboard and the tests.
+TYPE ST_PlantStatus :
+STRUCT
+    fChillerRunHours    : ARRAY[1..3] OF LREAL;
+    nMode               : INT;      // 0 = off, 1 = local, 2 = follows the optimizer
+    nChillersNeeded     : INT;
+    nHelp               : INT;      // chillers added by the PLC itself
+    nChillerState       : ARRAY[1..3] OF INT;   // see FB_Chiller
+    nChillerTrip        : ARRAY[1..3] OF INT;   // see FB_Chiller
+    nChwPumpTrip        : ARRAY[1..3] OF INT;   // see FB_Pump
+    nCwPumpTrip         : ARRAY[1..3] OF INT;
+    nFanTrip            : INT;
+    nAlarmState         : ARRAY[1..15] OF INT;  // see FB_Alarm
+    bLinkOk             : BOOL;
+    bSetpointLimited    : BOOL;     // a value from Python was changed
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_Setpoints" Id="{1ccb1f6b-de2b-5214-9903-8a886742c721}" SpecialFunc="None">
+    <Declaration><![CDATA[// Decides whether the PLC follows the optimizer and limits its setpoints.
+FUNCTION_BLOCK FB_Setpoints
+VAR_INPUT
+    stOptimizer         : ST_OptimizerSetpoints;
+    bEnable             : BOOL;
+    bRemote             : BOOL;
+    fTankColdPercent    : LREAL;
+    fStepS              : LREAL;
+END_VAR
+VAR_OUTPUT
+    nMode               : INT;      // 0 = off, 1 = local, 2 = follows the optimizer
+    bLinkOk             : BOOL;
+    bLimited            : BOOL;     // a value was outside the limits
+    fChwSetpointC       : LREAL := GVL_Limits.CHW_SETPOINT_SAFE_C;
+    fTankFlowM3h        : LREAL;
+    nChillers           : INT;
+    bFreeCooling        : BOOL;
+END_VAR
+VAR
+    nLastHeartbeat      : UDINT;
+    fSilentS            : LREAL := GVL_Limits.HEARTBEAT_TIMEOUT_S;  // no link at power-up
+    bValid              : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Watchdog. The optimizer counts up a number. When the number stops changing,
+// the optimizer has stopped, even if the old setpoints are still there.
+IF stOptimizer.nHeartbeat <> nLastHeartbeat THEN
+    fSilentS := 0.0;
+ELSE
+    fSilentS := fSilentS + fStepS;
+END_IF
+nLastHeartbeat := stOptimizer.nHeartbeat;
+bLinkOk := fSilentS < GVL_Limits.HEARTBEAT_TIMEOUT_S;
+
+// "Not a number" is the only value that is not equal to itself.
+bValid := stOptimizer.fChwSetpointC = stOptimizer.fChwSetpointC
+    AND stOptimizer.fTankFlowM3h = stOptimizer.fTankFlowM3h;
+
+IF NOT bEnable THEN
+    nMode := 0;
+ELSIF bRemote AND bLinkOk AND bValid THEN
+    nMode := 2;
+ELSE
+    nMode := 1;
+END_IF
+
+IF nMode = 2 THEN
+    fChwSetpointC := LIMIT(GVL_Limits.CHW_SETPOINT_MIN_C, stOptimizer.fChwSetpointC, GVL_Limits.CHW_SETPOINT_MAX_C);
+    fTankFlowM3h := LIMIT(-GVL_Limits.TANK_FLOW_MAX_M3H, stOptimizer.fTankFlowM3h, GVL_Limits.TANK_FLOW_MAX_M3H);
+    nChillers := LIMIT(0, stOptimizer.nChillers, GVL_Limits.UNITS_ON_DUTY);
+    bFreeCooling := stOptimizer.bFreeCooling;
+    bLimited := fChwSetpointC <> stOptimizer.fChwSetpointC
+        OR fTankFlowM3h <> stOptimizer.fTankFlowM3h
+        OR nChillers <> stOptimizer.nChillers;
+
+    // An empty tank cannot give cold water and a full one cannot take more.
+    IF (fTankFlowM3h < 0.0 AND fTankColdPercent <= GVL_Limits.TANK_EMPTY_PERCENT)
+        OR (fTankFlowM3h > 0.0 AND fTankColdPercent >= GVL_Limits.TANK_FULL_PERCENT) THEN
+        fTankFlowM3h := 0.0;
+    END_IF
+ELSE
+    // Safe values that work on every day of the year.
+    fChwSetpointC := GVL_Limits.CHW_SETPOINT_SAFE_C;
+    fTankFlowM3h := 0.0;
+    nChillers := 0;
+    bFreeCooling := FALSE;
+    bLimited := bRemote AND bLinkOk AND NOT bValid;
+END_IF
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

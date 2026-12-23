@@ -85,3 +85,16 @@ CHILLER_RATED_KW = 815.8            # reference capacity in the chiller data set
 FREE_COOLING_MARGIN_K = 1.0         # back to chillers 1 K below the calculated limit
 FREE_COOLING_HYSTERESIS_K = 2.0     # free cooling starts 2 K below that
 MIN_MODE_TIME_H = 1.0               # shortest time between two changes
+
+# ---------------------------------------------------------------------------
+# Live plant (Stage 5). ASSUMPTION: water volumes and delays of the equipment.
+# ---------------------------------------------------------------------------
+
+CHW_LOOP_VOLUME_M3 = 10.0
+TOWER_BASIN_VOLUME_M3 = 15.0
+VALVE_OPEN_S = 10.0                 # until a chiller valve lets water through
+CHILLER_START_S = 10.0              # until the chiller reports that it runs
+CHILLER_RAMP_S = 120.0              # to change the load by the full capacity
+PUMP_START_S = 1.0
+FLOW_SWITCH_CHW_M3_PER_H = 0.9 * CHILLER_MIN_FLOW_M3_PER_H
+FLOW_SWITCH_CW_M3_PER_H = 0.5 * CW_PUMP_FLOW_M3_PER_H

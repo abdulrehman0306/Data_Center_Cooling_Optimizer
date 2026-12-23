@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_OperatorCommands" Id="{df898c65-4af4-588e-8b7a-7de8a7198f7f}">
+    <Declaration><![CDATA[{attribute 'pack_mode' := '8'}
+// Buttons of the operator.
+TYPE ST_OperatorCommands :
+STRUCT
+    bEnable             : BOOL;     // switch: plant on
+    bRemote             : BOOL;     // switch: follow the optimizer
+    bReset              : BOOL;     // button: reset latched trips
+    bAcknowledge        : BOOL;     // button: acknowledge alarms
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

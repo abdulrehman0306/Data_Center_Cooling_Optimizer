@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_PlantControl" Id="{fbcd41f5-d199-5710-9360-51d6821a3816}" SpecialFunc="None">
+    <Declaration><![CDATA[// Control of the whole cooling plant. Called once for each step.
+FUNCTION_BLOCK FB_PlantControl
+VAR_INPUT
+    stInputs            : ST_PlantInputs;
+    stOptimizer         : ST_OptimizerSetpoints;
+    stOperator          : ST_OperatorCommands;
+    fStepS              : LREAL;
+END_VAR
+VAR_OUTPUT
+    stOutputs           : ST_PlantOutputs;
+    stStatus            : ST_PlantStatus;
+END_VAR
+VAR
+    fbSetpoints         : FB_Setpoints;
+    fbStaging           : FB_Staging;
+    fbChillerSelector   : FB_DutySelector;
+    fbChwPumpSelector   : FB_DutySelector;
+    fbCwPumpSelector    : FB_DutySelector;
+    fbChiller           : ARRAY[1..3] OF FB_Chiller;
+    fbChwPump           : ARRAY[1..3] OF FB_Pump;
+    fbCwPump            : ARRAY[1..3] OF FB_Pump;
+    fbFan               : FB_Pump;  // the fan drive works like a pump drive
+    fbCwAfterRun        : FB_ProcessTimer;
+    fbPumpSpeed         : FB_PI;
+    fbFanSpeed          : FB_PI;
+    fbAlarm             : ARRAY[1..15] OF FB_Alarm;
+    bAlarmCondition     : ARRAY[1..15] OF BOOL;
+    fAlarmDelayS        : ARRAY[1..15] OF LREAL;
+    i                   : INT;
+    nChillersRunning    : INT;
+    nValvesOpen         : INT;
+    nChwPumps           : INT;
+    nCwPumps            : INT;
+    nCwWanted           : INT;
+    bAnyCwPump          : BOOL;
+    bFanFull            : BOOL;
+    fFanError           : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// 1. Which setpoints count?
+fbSetpoints(
+    stOptimizer := stOptimizer,
+    bEnable := stOperator.bEnable,
+    bRemote := stOperator.bRemote,
+    fTankColdPercent := stInputs.fTankColdPercent,
+    fStepS := fStepS);
+
+// 2. How many chillers are needed?
+nChillersRunning := 0;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    IF fbChiller[i].bRunning THEN
+        nChillersRunning := nChillersRunning + 1;
+    END_IF
+END_FOR
+fbStaging(
+    nMode := fbSetpoints.nMode,
+    nRequested := fbSetpoints.nChillers,
+    bFreeCooling := fbSetpoints.bFreeCooling,
+    nRunning := nChillersRunning,
+    fChwSetpointC := fbSetpoints.fChwSetpointC,
+    fChwSupplyC := stInputs.fChwSupplyC,
+    fChwReturnC := stInputs.fChwReturnC,
+    fTowerWaterC := stInputs.fTowerWaterC,
+    fServerInletC := stInputs.fServerInletC,
+    fCoolingLoadKw := stInputs.fCoolingLoadKw,
+    fStepS := fStepS);
+
+// 3. Chillers. The selector replaces a tripped chiller with the standby one.
+fbChillerSelector.nNeeded := fbStaging.nNeeded;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    fbChillerSelector.bAvailable[i] := fbChiller[i].bAvailable;
+    fbChillerSelector.bRunning[i] := fbChiller[i].bRunning;
+END_FOR
+fbChillerSelector();
+nValvesOpen := 0;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    fbChiller[i](
+        bRequest := fbChillerSelector.bSelected[i],
+        bStopNow := NOT stOperator.bEnable,
+        bReset := stOperator.bReset,
+        bHealthy := stInputs.bChillerHealthy[i],
+        bRunFeedback := stInputs.bChillerFeedback[i],
+        bChwFlow := stInputs.bChwFlow[i],
+        bCwFlow := stInputs.bCwFlow[i],
+        fStepS := fStepS);
+    IF fbChiller[i].bValveOpen THEN
+        nValvesOpen := nValvesOpen + 1;
+    END_IF
+END_FOR
+
+// 4. Chilled water pumps run as long as the plant is on or a chiller needs flow.
+nChwPumps := 0;
+IF stOperator.bEnable OR nValvesOpen > 0 THEN
+    nChwPumps := GVL_Limits.UNITS_ON_DUTY;
+END_IF
+
+// 5. Condenser water pumps: one for each chiller, two for free cooling. The
+// number goes up at once and goes down only after a delay.
+nCwWanted := nValvesOpen;
+IF fbStaging.bValveOpen OR fbSetpoints.bFreeCooling THEN
+    nCwWanted := GVL_Limits.UNITS_ON_DUTY;
+END_IF
+nCwWanted := MIN(nCwWanted, GVL_Limits.UNITS_ON_DUTY);
+fbCwAfterRun(bIn := nCwWanted < nCwPumps, fSetS := GVL_Limits.CW_PUMP_AFTER_RUN_S, fStepS := fStepS);
+IF nCwWanted > nCwPumps OR fbCwAfterRun.bDone THEN
+    nCwPumps := nCwWanted;
+END_IF
+
+fbChwPumpSelector.nNeeded := nChwPumps;
+fbCwPumpSelector.nNeeded := nCwPumps;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    fbChwPumpSelector.bAvailable[i] := NOT fbChwPump[i].bTripped;
+    fbChwPumpSelector.bRunning[i] := fbChwPump[i].bRunning;
+    fbCwPumpSelector.bAvailable[i] := NOT fbCwPump[i].bTripped;
+    fbCwPumpSelector.bRunning[i] := fbCwPump[i].bRunning;
+END_FOR
+fbChwPumpSelector();
+fbCwPumpSelector();
+
+bAnyCwPump := FALSE;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    fbChwPump[i](
+        bStart := fbChwPumpSelector.bSelected[i],
+        bStop := NOT fbChwPumpSelector.bSelected[i],
+        bReset := stOperator.bReset,
+        bRunFeedback := stInputs.bChwPumpFeedback[i],
+        bDriveHealthy := stInputs.bChwPumpHealthy[i],
+        fFeedbackTimeoutS := GVL_Limits.PUMP_FEEDBACK_S,
+        fStepS := fStepS);
+    fbCwPump[i](
+        bStart := fbCwPumpSelector.bSelected[i],
+        bStop := NOT fbCwPumpSelector.bSelected[i],
+        bReset := stOperator.bReset,
+        bRunFeedback := stInputs.bCwPumpFeedback[i],
+        bDriveHealthy := stInputs.bCwPumpHealthy[i],
+        fFeedbackTimeoutS := GVL_Limits.PUMP_FEEDBACK_S,
+        fStepS := fStepS);
+    bAnyCwPump := bAnyCwPump OR fbCwPump[i].bRunning;
+END_FOR
+
+// 6. Tower fan runs only when water flows over the tower.
+fbFan(
+    bStart := bAnyCwPump AND NOT fbFan.bTripped,
+    bStop := NOT bAnyCwPump,
+    bReset := stOperator.bReset,
+    bRunFeedback := stInputs.bFanFeedback,
+    bDriveHealthy := stInputs.bFanHealthy,
+    fFeedbackTimeoutS := GVL_Limits.PUMP_FEEDBACK_S,
+    fStepS := fStepS);
+
+// 7. Speeds. More chilled water flow when the servers get warm.
+fbPumpSpeed(
+    bAuto := nChwPumps > 0,
+    fManual := GVL_Limits.PUMP_SPEED_MIN,
+    fError := stInputs.fServerInletC - GVL_Limits.INLET_SETPOINT_C,
+    fGain := 10.0,
+    fIntegralTimeS := 120.0,
+    fMin := MAX(GVL_Limits.PUMP_SPEED_MIN, GVL_Limits.PUMP_SPEED_PER_VALVE * nValvesOpen),
+    fStepS := fStepS);
+
+// The fan holds the tower water temperature. In free cooling without chillers it
+// holds the chilled water temperature. When both work together, or when the
+// tower has to get cold for free cooling, colder is always better: full speed.
+bFanFull := fbSetpoints.bFreeCooling AND (NOT fbStaging.bValveOpen OR fbStaging.nNeeded > 0);
+IF fbStaging.bValveOpen AND fbStaging.nNeeded = 0 THEN
+    fFanError := stInputs.fChwSupplyC - fbSetpoints.fChwSetpointC;
+ELSE
+    fFanError := stInputs.fTowerWaterC - GVL_Limits.TOWER_SETPOINT_C;
+END_IF
+fbFanSpeed(
+    bAuto := bAnyCwPump AND NOT bFanFull,
+    fManual := SEL(bFanFull, GVL_Limits.FAN_SPEED_MIN, 100.0),
+    fError := fFanError,
+    fGain := 15.0,
+    fIntegralTimeS := 900.0,    // slow, because the tower basin holds much water
+    fMin := GVL_Limits.FAN_SPEED_MIN,
+    fStepS := fStepS);
+
+// 8. Alarms. They only inform the operator, no control depends on them.
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    bAlarmCondition[i] := fbChiller[i].bTripped;            // 1 to 3
+    bAlarmCondition[3 + i] := fbChwPump[i].bTripped;        // 4 to 6
+    bAlarmCondition[6 + i] := fbCwPump[i].bTripped;         // 7 to 9
+END_FOR
+bAlarmCondition[10] := fbFan.bTripped;
+bAlarmCondition[11] := stInputs.fServerInletC > GVL_Limits.INLET_ALARM_C;
+fAlarmDelayS[11] := 10.0;
+bAlarmCondition[12] := stOperator.bEnable
+    AND stInputs.fChwSupplyC > fbSetpoints.fChwSetpointC + GVL_Limits.SUPPLY_TOO_WARM_K;
+fAlarmDelayS[12] := 300.0;
+bAlarmCondition[13] := stOperator.bRemote AND NOT fbSetpoints.bLinkOk;
+bAlarmCondition[14] := fbSetpoints.bLimited;
+bAlarmCondition[15] := fbChillerSelector.nMissing > 0
+    OR fbChwPumpSelector.nMissing > 0 OR fbCwPumpSelector.nMissing > 0;
+FOR i := 1 TO GVL_Limits.ALARM_COUNT DO
+    fbAlarm[i](
+        bCondition := bAlarmCondition[i],
+        bAcknowledge := stOperator.bAcknowledge,
+        fDelayS := fAlarmDelayS[i],
+        fStepS := fStepS);
+    stStatus.nAlarmState[i] := fbAlarm[i].nState;
+END_FOR
+
+// 9. Outputs and status.
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    stOutputs.bChillerRun[i] := fbChiller[i].bRunCommand;
+    stOutputs.bChillerValve[i] := fbChiller[i].bValveOpen;
+    stOutputs.bChwPumpRun[i] := fbChwPump[i].bRunCommand;
+    stOutputs.bCwPumpRun[i] := fbCwPump[i].bRunCommand;
+    stStatus.nChillerState[i] := fbChiller[i].nState;
+    stStatus.nChillerTrip[i] := fbChiller[i].nTripCause;
+    stStatus.fChillerRunHours[i] := fbChiller[i].fRunHours;
+    stStatus.nChwPumpTrip[i] := fbChwPump[i].nTripCause;
+    stStatus.nCwPumpTrip[i] := fbCwPump[i].nTripCause;
+END_FOR
+stOutputs.bFanRun := fbFan.bRunCommand;
+stOutputs.bFreeCoolingValve := fbStaging.bValveOpen;
+stOutputs.fChwSetpointC := fbSetpoints.fChwSetpointC;
+stOutputs.fTankFlowM3h := fbSetpoints.fTankFlowM3h;
+stOutputs.fChwPumpSpeed := fbPumpSpeed.fOut;
+stOutputs.fFanSpeed := fbFanSpeed.fOut;
+stStatus.nMode := fbSetpoints.nMode;
+stStatus.nChillersNeeded := fbStaging.nNeeded;
+stStatus.nHelp := fbStaging.nHelp;
+stStatus.nFanTrip := fbFan.nTripCause;
+stStatus.bLinkOk := fbSetpoints.bLinkOk;
+stStatus.bSetpointLimited := fbSetpoints.bLimited;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

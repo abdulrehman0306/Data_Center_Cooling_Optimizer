@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <GVL Name="GVL_Limits" Id="{a5e465ed-f988-5018-9ba4-8b2eba1e992f}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+// All limits and times of the plant control in one place.
+// control/plc_limits.py has the same list for the Python copy of the rules.
+// Times are process seconds, see MAIN.
+VAR_GLOBAL CONSTANT
+    // Number of units. One more is installed than needed (N+1).
+    UNITS_INSTALLED         : INT := 3;
+    UNITS_ON_DUTY           : INT := 2;
+
+    // Limits for the setpoints from Python
+    CHW_SETPOINT_MIN_C      : LREAL := 8.0;
+    CHW_SETPOINT_MAX_C      : LREAL := 16.0;
+    TANK_FLOW_MAX_M3H       : LREAL := 60.0;
+    TANK_EMPTY_PERCENT      : LREAL := 5.0;
+    TANK_FULL_PERCENT       : LREAL := 95.0;
+
+    // Used when the optimizer is not there
+    CHW_SETPOINT_SAFE_C     : LREAL := 10.0;
+    HEARTBEAT_TIMEOUT_S     : LREAL := 60.0;
+
+    // Staging of the chillers by load
+    CHILLER_RATED_KW        : LREAL := 815.8;
+    STAGE_UP_SHARE          : LREAL := 0.90;
+    STAGE_DOWN_SHARE        : LREAL := 0.80;
+
+    // The PLC adds chillers by itself when the cooling is too weak
+    SUPPLY_TOO_WARM_K       : LREAL := 2.0;
+    INLET_WARNING_C         : LREAL := 26.5;
+    HELP_DELAY_S            : LREAL := 120.0;
+    HELP_RELEASE_S          : LREAL := 1800.0;
+
+    // Chiller sequence
+    MIN_RUN_S               : LREAL := 900.0;
+    MIN_OFF_S               : LREAL := 600.0;
+    FLOW_STABLE_S           : LREAL := 5.0;
+    FLOW_START_TIMEOUT_S    : LREAL := 60.0;
+    FLOW_LOST_S             : LREAL := 5.0;
+    CHILLER_FEEDBACK_S      : LREAL := 30.0;
+    CHILLER_AFTER_RUN_S     : LREAL := 30.0;
+
+    // Pumps and fan
+    PUMP_FEEDBACK_S         : LREAL := 3.0;
+    CW_PUMP_AFTER_RUN_S     : LREAL := 60.0;
+
+    // Free cooling: the tower water must be colder than the return water
+    FREE_COOLING_OPEN_K     : LREAL := 1.0;
+    // The chillers may stop when the tower water is this much below the setpoint
+    FREE_COOLING_READY_K    : LREAL := 0.5;
+
+    // Control loops
+    INLET_SETPOINT_C        : LREAL := 25.0;
+    TOWER_SETPOINT_C        : LREAL := 20.0;
+    PUMP_SPEED_MIN          : LREAL := 30.0;
+    // Speed for each open chiller valve, so that all chillers get enough water:
+    // 31.5 m3/h for a chiller, 200 m3/h for two pumps at full speed.
+    PUMP_SPEED_PER_VALVE    : LREAL := 16.0;
+    FAN_SPEED_MIN           : LREAL := 20.0;
+
+    // Alarms
+    INLET_ALARM_C           : LREAL := 27.0;
+    ALARM_COUNT             : INT := 15;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

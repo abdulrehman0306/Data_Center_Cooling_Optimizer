@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_DutySelector" Id="{9fc28402-dcdc-552f-b15d-628c0cd8c7e0}" SpecialFunc="None">
+    <Declaration><![CDATA[// Chooses which of three equal units run. When a unit fails, the standby unit
+// is chosen in the same cycle.
+FUNCTION_BLOCK FB_DutySelector
+VAR_INPUT
+    nNeeded             : INT;
+    bAvailable          : ARRAY[1..3] OF BOOL;
+    bRunning            : ARRAY[1..3] OF BOOL;
+END_VAR
+VAR_OUTPUT
+    bSelected           : ARRAY[1..3] OF BOOL;
+    nMissing            : INT;  // more than 0 = not enough units available
+END_VAR
+VAR
+    i                   : INT;
+    nSelected           : INT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[nSelected := 0;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    IF NOT bAvailable[i] THEN
+        bSelected[i] := FALSE;
+    ELSIF bSelected[i] THEN
+        nSelected := nSelected + 1;
+    END_IF
+END_FOR
+
+// Too many: the unit with the highest number stops first.
+FOR i := GVL_Limits.UNITS_INSTALLED TO 1 BY -1 DO
+    IF bSelected[i] AND nSelected > nNeeded THEN
+        bSelected[i] := FALSE;
+        nSelected := nSelected - 1;
+    END_IF
+END_FOR
+
+// Too few: take a unit that still turns before starting another one.
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    IF bAvailable[i] AND bRunning[i] AND NOT bSelected[i] AND nSelected < nNeeded THEN
+        bSelected[i] := TRUE;
+        nSelected := nSelected + 1;
+    END_IF
+END_FOR
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    IF bAvailable[i] AND NOT bSelected[i] AND nSelected < nNeeded THEN
+        bSelected[i] := TRUE;
+        nSelected := nSelected + 1;
+    END_IF
+END_FOR
+
+nMissing := nNeeded - nSelected;
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

@@ -202,6 +202,65 @@ The PUE of the baseline is below these limits, but it depends on the assumed pla
 1. `python stage4_report.py`
 2. `pytest tests/test_baseline.py`
 
+## Stage 5: plant control in TwinCAT
+
+The PLC program controls the whole plant. Python takes the place of the equipment: `plant/live.py` calculates how temperatures and flows change from second to second, sends the sensor values to the PLC and gets the commands back. This is called software in the loop.
+
+### Function blocks
+
+| Block | Job |
+|---|---|
+| `FB_PlantControl` | connects all blocks, called once for each step |
+| `FB_Setpoints` | watchdog, and limits for the setpoints from Python |
+| `FB_Staging` | number of chillers and the free cooling valve |
+| `FB_DutySelector` | chooses which of three equal units run (2 on duty, 1 standby) |
+| `FB_Chiller` | start and stop sequence with interlocks and trips |
+| `FB_Pump` | one pump or fan with run feedback and trips |
+| `FB_PI` | speed of the pumps and the tower fan |
+| `FB_Alarm` | active, acknowledged, cleared |
+
+All limits and times are in `GVL_Limits`. They are assumptions, not data of a real chiller.
+
+### Rules
+
+- A chiller starts only after chilled water and condenser water flow are proven for 5 s. If one flow is lost for 5 s, it trips.
+- A chiller runs at least 15 minutes and stays off at least 10 minutes. A trip or the operator stop works at once.
+- A trip is latched. The operator must reset it, and the reset does not work while the fault is still there.
+- When a chiller or pump trips, the standby unit is chosen in the next step.
+- The chilled water setpoint from Python is limited to 8 to 16 °C, the tank flow to 60 m³/h and the number of chillers to 2.
+- If the heartbeat of the optimizer stops for 60 s, the PLC uses 10 °C, stages the chillers by load and uses neither free cooling nor the tank.
+- If the water or the server inlet gets too warm for 2 minutes, the PLC adds a chiller, no matter what the optimizer asks for.
+- On a change to free cooling the chillers run until the tower water is cold enough. On the way back the valve closes only after the chillers have taken over.
+
+### Example: chiller trip
+
+![Chiller trip](results/stage5/chiller_trip.png)
+
+This run was controlled by the PLC program in TwinCAT, at 1000 kW assumed IT load and 15 °C wet-bulb temperature. The standby chiller was running 26 s after the trip. The chilled water reached at most 10.5 °C and the server inlet at most 25.1 °C, so the 27 °C limit was not reached. The water in the pipes and the heat stored in the hall cover the gap.
+
+### TwinCAT and the Python copy
+
+A full year would take too long on the PLC, and GitHub Actions cannot run TwinCAT. So `control/plc_rules.py` is a copy of the PLC rules in Python.
+
+- From TwinCAT: the chiller trip example above and all tests marked `twincat`.
+- From the Python copy: all tests without that mark, and later the full year runs.
+
+`tests/test_plant_control.py` runs every interlock, trip, limit and takeover test on both. `tests/test_plc_against_copy.py` gives both the same inputs and compares every output in every step, in one planned scenario and in three with random setpoints and faults.
+
+For these tests the PLC works in step mode: it does one step for each request from Python, and all its timers count process seconds. So the result does not depend on the speed of the computer. The Usermode Runtime is not real-time, and these tests do not say anything about real cycle times.
+
+### Limits of the live plant
+
+- There is only one cooling tower fan, without a standby. A fan trip only gives an alarm.
+- Sensors are always right. A broken sensor is not detected.
+- The delays and water volumes in `settings.py` are assumptions.
+
+### How to run it
+
+1. `powershell -File twincat\build_and_load.ps1 -Load`
+2. `pytest -m "not twincat"` for the Python copy, `pytest -m twincat` for the PLC
+3. `python stage5_report.py`, or with `--copy` if TwinCAT is not installed
+
 ## Data sources
 
 - Weather: Deutscher Wetterdienst (DWD), [Climate Data Center](https://opendata.dwd.de/climate_environment/CDC/), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: gaps filled and wet-bulb temperature added as described above.

@@ -5,10 +5,25 @@
 VAR
     fbPump              : FB_Pump;
     fbPumpSimulator     : FB_PumpSimulator;
+    fbPlant             : FB_PlantControl;
+    tNow                : TIME;
+    tLastCycle          : TIME;
+    bFirstCycle         : BOOL := TRUE;
+    fRealStepS          : LREAL;    // real time since the last cycle
+    fStepS              : LREAL;    // process time for this step, 0 = no step
+    fWaitS              : LREAL;
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Read the simulated inputs first, like the input image of a real PLC.
+      <ST><![CDATA[// The measured time between two cycles is used, so the timers stay right when a
+// cycle comes late.
+tNow := TIME();
+fRealStepS := SEL(bFirstCycle, TIME_TO_LREAL(tNow - tLastCycle) / 1000.0, 0.0);
+tLastCycle := tNow;
+bFirstCycle := FALSE;
+
+// ----- Demo pump of Stage 1, not part of the plant -----
+// Read the simulated inputs first, like the input image of a real PLC.
 fbPumpSimulator(
     bRunCommand := fbPump.bRunCommand,
     bDriveFault := GVL_Pump.bSimDriveFault,
@@ -19,7 +34,8 @@ fbPump(
     bStop := GVL_Pump.bStopCmd,
     bReset := GVL_Pump.bResetCmd,
     bRunFeedback := fbPumpSimulator.bRunFeedback,
-    bDriveHealthy := fbPumpSimulator.bDriveHealthy);
+    bDriveHealthy := fbPumpSimulator.bDriveHealthy,
+    fStepS := fRealStepS);
 
 // The commands are used up. Clearing them here means Python cannot leave a
 // button pressed when it stops or loses the connection.
@@ -33,6 +49,40 @@ GVL_Pump.bRunning := fbPump.bRunning;
 GVL_Pump.bTripped := fbPump.bTripped;
 GVL_Pump.nTripCause := fbPump.nTripCause;
 GVL_Pump.fRunHours := fbPump.fRunHours;
+
+// ----- Cooling plant -----
+// Live mode: process time follows real time, multiplied by the time scale.
+// Step mode: one step for each request, so a test gives the same result each time.
+IF GVL_Plant.bStepMode THEN
+    fStepS := 0.0;
+    IF GVL_Plant.nStepRequest <> GVL_Plant.nStepDone THEN
+        fStepS := GVL_Plant.fStepLengthS;
+        fWaitS := 0.0;
+    END_IF
+    // Without requests the control would stand still. Go back to live mode.
+    fWaitS := fWaitS + fRealStepS;
+    IF fWaitS > 5.0 THEN
+        GVL_Plant.bStepMode := FALSE;
+    END_IF
+ELSE
+    fStepS := fRealStepS * GVL_Plant.fTimeScale;
+    fWaitS := 0.0;
+END_IF
+
+IF GVL_Plant.stInputs.bOnline AND fStepS > 0.0 THEN
+    fbPlant(
+        stInputs := GVL_Plant.stInputs,
+        stOptimizer := GVL_Plant.stOptimizer,
+        stOperator := GVL_Plant.stOperator,
+        fStepS := fStepS);
+    GVL_Plant.stOutputs := fbPlant.stOutputs;
+    GVL_Plant.stStatus := fbPlant.stStatus;
+    // Buttons count only once.
+    GVL_Plant.stOperator.bReset := FALSE;
+    GVL_Plant.stOperator.bAcknowledge := FALSE;
+END_IF
+// Set last, so Python reads the outputs only when they are complete.
+GVL_Plant.nStepDone := GVL_Plant.nStepRequest;
 ]]></ST>
     </Implementation>
   </POU>
