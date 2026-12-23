@@ -17,6 +17,10 @@ VAR_GLOBAL CONSTANT
     TANK_EMPTY_PERCENT      : LREAL := 5.0;
     TANK_FULL_PERCENT       : LREAL := 95.0;
 
+    // New setpoints are reached as a ramp, because the plant is slow
+    SETPOINT_RAMP_K_PER_MIN : LREAL := 0.5;
+    TANK_RAMP_M3H_PER_MIN   : LREAL := 6.0;
+
     // Used when the optimizer is not there
     CHW_SETPOINT_SAFE_C     : LREAL := 10.0;
     HEARTBEAT_TIMEOUT_S     : LREAL := 60.0;

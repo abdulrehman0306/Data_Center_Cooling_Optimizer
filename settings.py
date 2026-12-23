@@ -98,3 +98,27 @@ CHILLER_RAMP_S = 120.0              # to change the load by the full capacity
 PUMP_START_S = 1.0
 FLOW_SWITCH_CHW_M3_PER_H = 0.9 * CHILLER_MIN_FLOW_M3_PER_H
 FLOW_SWITCH_CW_M3_PER_H = 0.5 * CW_PUMP_FLOW_M3_PER_H
+
+# ---------------------------------------------------------------------------
+# Optimizer (Stage 6)
+# ---------------------------------------------------------------------------
+
+PLAN_FINE_STEPS = 4                 # the first hour in steps of 15 minutes
+PLAN_HOURS = 24
+PLAN_STRICT_PERIODS = 4             # yes/no decisions in the first hour
+PLAN_INLET_LIMIT_C = 26.0           # 1 K below the limit, for slow changes
+TANK_MIN_SHARE = 0.06               # the PLC stops the tank at 5 % and 95 %
+TANK_MAX_SHARE = 0.94
+TANK_END_SHARE = 0.50               # planned level after 24 hours
+# Change-over costs in the plan, so that the plant does not switch all the time.
+# ASSUMPTION: they are only used for planning, not counted as energy.
+CHILLER_START_COST_KWH = 15.0
+SETPOINT_CHANGE_COST_KW_PER_K = 0.5
+FREE_COOLING_START_COST_KWH = 25.0
+
+# Error of the forecast. ASSUMPTION, no published value was found.
+FORECAST_ERROR_NOW_K = 0.4          # standard deviation of the wet-bulb error
+FORECAST_ERROR_24H_K = 1.5
+FORECAST_ERROR_LOAD = 0.02          # share of the IT load
+FORECAST_NEW_EVERY_H = 3
+FORECAST_SEED = 2025

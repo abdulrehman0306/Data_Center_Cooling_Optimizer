@@ -267,21 +267,27 @@ class Setpoints:
             self.mode = 1
 
         if self.mode == 2:
-            self.chw_setpoint_c = limit(
+            target_c = limit(
                 limits.CHW_SETPOINT_MIN_C, optimizer.fChwSetpointC, limits.CHW_SETPOINT_MAX_C)
-            self.tank_flow = limit(
+            target_flow = limit(
                 -limits.TANK_FLOW_MAX_M3H, optimizer.fTankFlowM3h, limits.TANK_FLOW_MAX_M3H)
             self.chillers = limit(0, optimizer.nChillers, limits.UNITS_ON_DUTY)
             self.free_cooling = optimizer.bFreeCooling
             self.limited = (
-                self.chw_setpoint_c != optimizer.fChwSetpointC
-                or self.tank_flow != optimizer.fTankFlowM3h
+                target_c != optimizer.fChwSetpointC
+                or target_flow != optimizer.fTankFlowM3h
                 or self.chillers != optimizer.nChillers
             )
             empty = tank_cold_percent <= limits.TANK_EMPTY_PERCENT
             full = tank_cold_percent >= limits.TANK_FULL_PERCENT
-            if (self.tank_flow < 0 and empty) or (self.tank_flow > 0 and full):
+            if (target_flow < 0 and empty) or (target_flow > 0 and full):
+                target_flow = 0.0
                 self.tank_flow = 0.0
+
+            change_c = limits.SETPOINT_RAMP_K_PER_MIN * step_s / 60.0
+            change_flow = limits.TANK_RAMP_M3H_PER_MIN * step_s / 60.0
+            self.chw_setpoint_c += limit(-change_c, target_c - self.chw_setpoint_c, change_c)
+            self.tank_flow += limit(-change_flow, target_flow - self.tank_flow, change_flow)
         else:
             self.chw_setpoint_c = limits.CHW_SETPOINT_SAFE_C
             self.tank_flow = 0.0
@@ -452,7 +458,7 @@ class PlantControl:
         out = PlantOutputs()
         out.fChwSetpointC = self.setpoints.chw_setpoint_c
         out.fTankFlowM3h = self.setpoints.tank_flow
-        out.fChwPumpSpeed = self.pump_speed.out
+        out.fChwPumpSpeed = min(self.pump_speed.out + 0.5 * max(self.setpoints.tank_flow, 0.0), 100.0)
         out.fFanSpeed = self.fan_speed.out
         out.bChillerRun[:] = [c.run_command for c in self.chillers]
         out.bChillerValve[:] = [c.valve_open for c in self.chillers]

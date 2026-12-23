@@ -1,0 +1,156 @@
+"""Runs the optimizer over the weather year, like run_baseline in year_run.py.
+
+Same plant model, weather, load and time step as the baseline. The setpoints go
+through the Python copy of the PLC limits (Setpoints in plc_rules.py). Sequences
+that take seconds or minutes are simplified to steps of 15 minutes.
+"""
+
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import pandas as pd
+
+import settings
+from control import plc_limits as limits
+from control.plc_rules import Setpoints
+from control.year_run import year_inputs
+from optimizer.forecast import Forecast
+from optimizer.planner import Planner
+from plant.plant import plant_step, pue
+from plant.tank import Tank, possible_flow_m3_per_h, tank_step
+from plc_link.plant_types import OptimizerSetpoints
+
+
+def cooling_is_enough(result):
+    return result["missing_cooling_kw"] <= 0.5 and result["server_inlet_c"] <= limits.INLET_WARNING_C
+
+
+def run_plant(it_load_kw, wet_bulb_c, supply_c, chillers, free_cooling, tank_flow, tank):
+    """One plant step. The tank flow is reduced when the hall takes less water."""
+    for flow in (tank_flow, tank_flow / 2, 0.0):
+        try:
+            return plant_step(it_load_kw, wet_bulb_c, supply_c, chillers, free_cooling,
+                              tank_flow_m3_per_h=flow, tank=tank), flow
+        except ValueError:
+            continue
+    raise RuntimeError("No tank flow was possible")
+
+
+def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_SEED, steps=None):
+    """Simulate the optimizer. Returns one row for each 15 minutes.
+
+    steps: how many rows of the inputs are simulated (default all). The rows
+    after that are only used for the forecast.
+    """
+    step_h = settings.TIME_STEP_H
+    planner = Planner(use_tank)
+    forecast = Forecast(inputs, forecast_error, seed)
+    plc = Setpoints()
+    suggestion = OptimizerSetpoints()
+    tank = Tank(settings.TANK_VOLUME_M3 / 2, cold_c=10.0, warm_c=20.0)
+    chillers, free_cooling = settings.CHILLERS_ON_DUTY, False
+    rows = []
+
+    simulated = inputs.iloc[:steps]
+    for step, now in enumerate(simulated.itertuples()):
+        wet_bulbs, loads = forecast.at(step)
+        plan = planner.plan(wet_bulbs, loads, tank, chillers, free_cooling, plc.chw_setpoint_c)
+
+        # Python suggests, the PLC checks.
+        suggestion.nHeartbeat += 1
+        suggestion.fChwSetpointC = plan.supply_c[0]
+        suggestion.nChillers = int(plan.chillers[0])
+        suggestion.bFreeCooling = bool(plan.free_cooling[0])
+        suggestion.fTankFlowM3h = plan.tank_flow[0]
+        cold_percent = 100 * tank.cold_m3 / settings.TANK_VOLUME_M3
+        plc.step(suggestion, True, True, cold_percent, step_h * 3600)
+
+        starts_free_cooling = plc.free_cooling and not free_cooling
+        if starts_free_cooling:
+            # The tower basin must get cold first. During this step the chillers
+            # go on as before and the fan runs at full speed.
+            chillers = max(chillers, 1)
+            result, tank_flow = run_plant(
+                now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers, False, 0.0, tank)
+            extra_kw = settings.TOWER_FAN_POWER_KW - result["tower_fan_power_kw"]
+            result["tower_fan_power_kw"] += extra_kw
+            result["cooling_power_kw"] += extra_kw
+            result["pue"] = pue(now.it_load_kw, result["cooling_power_kw"])
+        else:
+            chillers = plc.chillers if plc.free_cooling else max(plc.chillers, 1)
+            wanted = possible_flow_m3_per_h(tank, plc.tank_flow, step_h)
+            result, tank_flow = run_plant(
+                now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers, plc.free_cooling, wanted, tank)
+
+        # The PLC adds a chiller when the cooling is too weak.
+        help_needed = 0
+        while not cooling_is_enough(result) and chillers < settings.CHILLERS_ON_DUTY:
+            chillers += 1
+            help_needed += 1
+            result, tank_flow = run_plant(
+                now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers,
+                plc.free_cooling and not starts_free_cooling, tank_flow, tank)
+        free_cooling = plc.free_cooling
+
+        tank, _ = tank_step(tank, tank_flow, plc.chw_setpoint_c, result["hall_return_c"], step_h)
+        result.update(
+            chillers_on=chillers,
+            free_cooling_on=free_cooling and not starts_free_cooling,
+            chw_supply_c=plc.chw_setpoint_c,
+            tank_flow_m3_per_h=tank_flow,
+            tank_cold_m3=tank.cold_m3,
+            tank_heat_kwh=tank.heat_content_kwh(),
+            chillers_added_by_plc=help_needed,
+        )
+        rows.append(result)
+    return pd.DataFrame(rows, index=simulated.index).join(simulated)
+
+
+RUNS = Path(__file__).parent.parent / "data" / "optimizer_runs"
+# Name: (forecast with error, tank used)
+SCENARIOS = {
+    "perfect_forecast": (False, True),
+    "forecast_error": (True, True),
+    "perfect_no_tank": (False, False),
+}
+WARM_UP_DAYS = 2
+
+
+def run_month(scenario, month):
+    """Simulate one month and store it, so that a stopped run can be continued.
+
+    The months are independent, so several can be calculated at the same time.
+    Each one starts two days earlier, because the tank level and the running
+    chillers at its start are not known. These two days are not counted.
+    """
+    file = RUNS / f"{scenario}_{month:02d}.csv.gz"
+    if file.exists():
+        return
+    year = year_inputs()
+    first = max(pd.Timestamp(2025, month, 1, tz="UTC") - pd.Timedelta(days=WARM_UP_DAYS), year.index[0])
+    in_month = year.index.month == month
+    last = year.index[in_month][-1]
+    inputs = year.loc[first:last + pd.Timedelta(days=1)]
+    forecast_error, use_tank = SCENARIOS[scenario]
+    result = run_optimizer(inputs, forecast_error, use_tank, seed=settings.FORECAST_SEED + month,
+                           steps=len(year.loc[first:last]))
+    RUNS.mkdir(parents=True, exist_ok=True)
+    result[result.index.month == month].round(5).to_csv(file)
+
+
+def load_year(scenario):
+    """All twelve months of one scenario."""
+    files = [RUNS / f"{scenario}_{month:02d}.csv.gz" for month in range(1, 13)]
+    return pd.concat([pd.read_csv(f, index_col=0, parse_dates=True) for f in files])
+
+
+def main():
+    """Calculate all scenarios. Files that exist are kept: delete them after a change."""
+    tasks = [(scenario, month) for scenario in SCENARIOS for month in range(1, 13)]
+    with ProcessPoolExecutor(max_workers=3) as pool:
+        for task in [pool.submit(run_month, *t) for t in tasks]:
+            task.result()
+
+
+if __name__ == "__main__":
+    main()

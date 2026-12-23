@@ -15,6 +15,10 @@ TANK_FLOW_MAX_M3H = 60.0
 TANK_EMPTY_PERCENT = 5.0
 TANK_FULL_PERCENT = 95.0
 
+# New setpoints are reached as a ramp, because the plant is slow
+SETPOINT_RAMP_K_PER_MIN = 0.5
+TANK_RAMP_M3H_PER_MIN = 6.0
+
 # Used when the optimizer is not there
 CHW_SETPOINT_SAFE_C = 10.0
 HEARTBEAT_TIMEOUT_S = 60.0

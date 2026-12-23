@@ -215,15 +215,32 @@ def test_water_setpoint_is_limited(loop, sent, used):
     follow_optimizer(loop, setpoint_c=sent)
     loop.run(2)
     assert loop.status.nMode == 2
-    assert loop.outputs.fChwSetpointC == used
+    loop.run(750, step_s=5)     # the ramp needs up to 12 minutes
+    assert loop.outputs.fChwSetpointC == pytest.approx(used)
     assert loop.status.bSetpointLimited == (sent != used)
 
 
 def test_tank_flow_and_chiller_number_are_limited(loop):
     follow_optimizer(loop, chillers=7, tank_flow=500.0)
-    loop.run(2)
-    assert loop.outputs.fTankFlowM3h == 60.0
+    loop.run(620, step_s=5)
+    assert loop.outputs.fTankFlowM3h == pytest.approx(60.0)
     assert loop.status.nChillersNeeded == 2
+
+
+def test_setpoints_change_as_a_ramp(running):
+    follow_optimizer(running, setpoint_c=14.0, tank_flow=60.0)
+    running.run(60)
+    assert running.outputs.fChwSetpointC == pytest.approx(10.0 + limits.SETPOINT_RAMP_K_PER_MIN)
+    assert running.outputs.fTankFlowM3h == pytest.approx(limits.TANK_RAMP_M3H_PER_MIN)
+
+
+def test_start_of_tank_charging_does_not_warm_the_servers(running):
+    follow_optimizer(running, setpoint_c=8.0)
+    running.run(5400, step_s=5)
+    running.highest_inlet_c = 0.0
+    follow_optimizer(running, setpoint_c=13.0, tank_flow=60.0)
+    running.run(1800, step_s=5)
+    assert running.highest_inlet_c < limits.INLET_WARNING_C
 
 
 def test_empty_tank_is_not_discharged(loop):
@@ -251,8 +268,8 @@ def test_one_chiller_runs_even_if_the_optimizer_asks_for_none(running):
 
 def test_watchdog_falls_back_to_safe_setpoints(running):
     follow_optimizer(running, setpoint_c=14.0, tank_flow=20.0)
-    running.run(5)
-    assert running.outputs.fChwSetpointC == 14.0
+    running.run(500, step_s=5)
+    assert running.outputs.fChwSetpointC == pytest.approx(14.0)
 
     running.optimizer_alive = False
     seconds = running.run_until(lambda now: now.status.nMode == 1, 70)

@@ -221,7 +221,9 @@ stOutputs.bFanRun := fbFan.bRunCommand;
 stOutputs.bFreeCoolingValve := fbStaging.bValveOpen;
 stOutputs.fChwSetpointC := fbSetpoints.fChwSetpointC;
 stOutputs.fTankFlowM3h := fbSetpoints.fTankFlowM3h;
-stOutputs.fChwPumpSpeed := fbPumpSpeed.fOut;
+// Charging the tank takes water away from the hall, so the pumps add this flow at
+// once. 200 m3/h is 100 percent, so 1 m3/h is 0.5 percent.
+stOutputs.fChwPumpSpeed := MIN(fbPumpSpeed.fOut + 0.5 * MAX(fbSetpoints.fTankFlowM3h, 0.0), 100.0);
 stOutputs.fFanSpeed := fbFanSpeed.fOut;
 stStatus.nMode := fbSetpoints.nMode;
 stStatus.nChillersNeeded := fbStaging.nNeeded;

@@ -228,6 +228,7 @@ All limits and times are in `GVL_Limits`. They are assumptions, not data of a re
 - A trip is latched. The operator must reset it, and the reset does not work while the fault is still there.
 - When a chiller or pump trips, the standby unit is chosen in the next step.
 - The chilled water setpoint from Python is limited to 8 to 16 °C, the tank flow to 60 m³/h and the number of chillers to 2.
+- New setpoints are reached as a ramp (0.5 K per minute, tank flow 6 m³/h per minute). When the tank is charged, the chilled water pumps add its flow at once. Both were added in Stage 6, because sudden changes left the servers warm for some minutes.
 - If the heartbeat of the optimizer stops for 60 s, the PLC uses 10 °C, stages the chillers by load and uses neither free cooling nor the tank.
 - If the water or the server inlet gets too warm for 2 minutes, the PLC adds a chiller, no matter what the optimizer asks for.
 - On a change to free cooling the chillers run until the tower water is cold enough. On the way back the valve closes only after the chillers have taken over.
@@ -260,6 +261,92 @@ For these tests the PLC works in step mode: it does one step for each request fr
 1. `powershell -File twincat\build_and_load.ps1 -Load`
 2. `pytest -m "not twincat"` for the Python copy, `pytest -m twincat` for the PLC
 3. `python stage5_report.py`, or with `--copy` if TwinCAT is not installed
+
+## Stage 6: optimizer that plans 24 hours ahead
+
+The optimizer uses model predictive control (MPC). Every 15 minutes it plans the next 24 hours, uses only the first 15 minutes of the plan, and then plans again with new measurements. So a wrong forecast is corrected in the next plan.
+
+### How a plan is made
+
+1. `optimizer/power_table.py` asks the plant model for the power of all useful settings and stores the answers in a table. Settings with too little cooling, a server inlet above 26 °C or a chiller above its rated capacity are not allowed.
+2. `optimizer/planner.py` chooses the number of chillers, free cooling and the tank flow for each period, so that the 24 hours need the least energy. The first hour has steps of 15 minutes, the rest has hourly steps. The model is written in Pyomo and solved with HiGHS.
+3. The best supply temperature for each choice comes from the table.
+4. The setpoints of the first 15 minutes go to the PLC, which checks them again.
+
+The plan keeps the tank between 6 and 94 % and ends with at least half of it cold. Otherwise every plan would empty the tank at its end. Starting a chiller or free cooling has a price in the plan, so that the plant does not switch all the time. This price is an assumption and is not counted as energy.
+
+The plan stays 1 K below the 27 °C limit, because the real plant needs time to follow.
+
+### Forecast
+
+The year was calculated with two forecasts:
+
+- Perfect: the measured weather of the next 24 hours. Nobody has this in reality, it shows the best case.
+- With error: a random error is added, with a new forecast every 3 hours. **The size is an assumption**, no published value was found: standard deviation of the wet-bulb temperature 0.4 K now and 1.5 K after 24 hours, IT load 2 %.
+
+### Results
+
+Same plant, weather, IT load and 27 °C limit for all. These year runs use the plant model in steady state with steps of 15 minutes and the Python copy of the PLC limits, not TwinCAT.
+
+| | Cooling energy | Yearly PUE | Highest server inlet |
+|---|---|---|---|
+| Baseline, fixed 10 °C | 1864 MWh | 1.296 | 25.0 °C |
+| Baseline, fixed 12 °C | 1777 MWh | 1.286 | 25.0 °C |
+| Simple rule with partial free cooling, fixed 12 °C | 1327 MWh | 1.234 | 25.0 °C |
+| Optimizer without tank, perfect forecast | 1307 MWh | 1.231 | 25.9 °C |
+| Optimizer, perfect forecast | 1270 MWh | 1.227 | 25.9 °C |
+| **Optimizer, forecast with error** | **1271 MWh** | **1.227** | **25.9 °C** |
+
+With the forecast error, the optimizer saves 592 MWh (31.8 %) against the baseline with 10 °C and 506 MWh (28.5 %) against the one with 12 °C.
+
+![Where the saving comes from](results/stage6/where_the_saving_comes_from.png)
+
+**Most of this saving does not come from planning ahead.** The baseline uses free cooling only when it can do all the work. The optimizer also lets free cooling do a part of the work and one chiller the rest. A simple rule can do that too (`control/simple_rule.py`). Compared with this rule, the optimizer saves 55 MWh (4.2 %). About two thirds of that come from the tank. The simple rule changes without delays or start costs and was calculated in hourly steps.
+
+![Cooling energy per month](results/stage6/cooling_energy_per_month.png)
+
+| Free cooling | Baseline 10 °C | Simple rule 12 °C | Optimizer, forecast with error |
+|---|---|---|---|
+| Hours without any chiller | 354.5 h | 2139 h | 3249 h |
+| Hours with at least 10 % of the cooling | 354.5 h | 7676 h | 8226 h |
+| Share of the yearly cooling | 4 % | 59 % | 61 % |
+
+The tank: the optimizer discharged 41218 m³ in the year, which is 206 times its full volume. It charges when free cooling is strong and discharges in the warmer hours, mostly to avoid a chiller or to let it work less.
+
+![Three days in April](results/stage6/three_days_in_april.png)
+
+The forecast error costs only about 0.1 % more energy than the perfect forecast. A new plan every 15 minutes corrects most of it, and the first step always uses measured values.
+
+The optimizer starts chillers more often: 328 starts in the year, the baseline 48. All PUE values are below the legal limits listed in Stage 4, but they depend on the assumed plant.
+
+### Check on the live plant
+
+The year run has no delays. So four days were also calculated with the live plant and the full Python copy of the PLC program, in steps of 5 seconds:
+
+| Day | Baseline 10 °C | Optimizer | Optimizer in the year model | Highest server inlet, optimizer |
+|---|---|---|---|---|
+| 15 January | 5091 kWh | 2113 kWh | 2111 kWh | 25.3 °C |
+| 15 April | 5289 kWh | 3965 kWh | 3971 kWh | 25.1 °C |
+| 15 July | 5582 kWh | 4630 kWh | 4588 kWh | 25.3 °C |
+| 15 October | 5210 kWh | 3874 kWh | 3879 kWh | 25.1 °C |
+
+Both models differ by less than 1 %. The tank held less cold at the end of these days than at the start, so a single day looks a little too good for the optimizer. Over a year this does not matter.
+
+The first version of this check failed: the server inlet reached 27.6 °C for some minutes when the setpoints jumped. After that the ramps were added to the PLC, and the plan got the margin of 1 K.
+
+### Limits of these results
+
+- The margin and the start prices were chosen with a few days of the same year 2025 that is reported here. There is no second weather year as an independent test.
+- The months were calculated separately, each with two extra days before it. In two trials with a longer start, two days differed by less than 1 %.
+- The fans in real servers turn faster when the inlet air is warmer. The model does not include this. The mean inlet temperature is about 25.0 °C in both cases, but the optimizer goes up to 25.9 °C.
+- Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller.
+- Only energy is minimised, not the electricity price.
+
+### How to run it
+
+1. `python -m control.optimizer_run` calculates the year in three versions (long)
+2. `python stage6_report.py`, and `python stage6_report.py --live` for the four days
+3. `pytest tests/test_optimizer.py`
 
 ## Data sources
 

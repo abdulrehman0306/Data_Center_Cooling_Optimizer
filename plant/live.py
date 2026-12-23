@@ -9,9 +9,9 @@ import settings
 from plant.chiller import chiller_capacity_kw, chiller_power_kw
 from plant.hall import coil_cooling_kw, hall_heat_kw, hall_step, server_inlet_c
 from plant.plant import hx_heat_per_degree
-from plant.pumps import heat_flow_kw_per_k
+from plant.pumps import heat_flow_kw_per_k, pump_power_kw
 from plant.tank import Tank, possible_flow_m3_per_h, tank_step
-from plant.tower import TOWER_UA_KW_PER_K, tower_heat_kw
+from plant.tower import TOWER_UA_KW_PER_K, fan_power_kw, tower_heat_kw
 from plc_link.plant_types import PlantInputs
 
 KJ_PER_M3_K = settings.WATER_DENSITY_KG_PER_M3 * settings.WATER_HEAT_CAPACITY_KJ_PER_KG_K
@@ -196,6 +196,19 @@ class LivePlant:
     def heat_in_kw(self):
         """Heat that enters: servers, hall fans and chiller motors."""
         return hall_heat_kw(self.it_load_kw) + self.chiller_power_kw
+
+    def cooling_power_kw(self, commands):
+        """Electric power of the cooling at this moment, same parts as in plant.py."""
+        chw_pumps = sum(self.chw_pumps_running())
+        chw_flow_each = self.chw_flow / chw_pumps if chw_pumps else 0.0
+        return (
+            self.chiller_power_kw
+            + chw_pumps * pump_power_kw(chw_flow_each, settings.CHW_PUMP_FLOW_M3_PER_H, settings.CHW_PUMP_HEAD_M)
+            + sum(self.cw_pumps_running()) * pump_power_kw(
+                settings.CW_PUMP_FLOW_M3_PER_H, settings.CW_PUMP_FLOW_M3_PER_H, settings.CW_PUMP_HEAD_M)
+            + (fan_power_kw(commands.fFanSpeed / 100) if self.fan_running() else 0.0)
+            + settings.HALL_FAN_POWER_KW
+        )
 
     # --- What the PLC sees -----------------------------------------------------
 

@@ -23,6 +23,10 @@ VAR
     nLastHeartbeat      : UDINT;
     fSilentS            : LREAL := GVL_Limits.HEARTBEAT_TIMEOUT_S;  // no link at power-up
     bValid              : BOOL;
+    fTargetC            : LREAL;
+    fTargetFlow         : LREAL;
+    fMaxChangeC         : LREAL;
+    fMaxChangeFlow      : LREAL;
 END_VAR
 ]]></Declaration>
     <Implementation>
@@ -49,19 +53,27 @@ ELSE
 END_IF
 
 IF nMode = 2 THEN
-    fChwSetpointC := LIMIT(GVL_Limits.CHW_SETPOINT_MIN_C, stOptimizer.fChwSetpointC, GVL_Limits.CHW_SETPOINT_MAX_C);
-    fTankFlowM3h := LIMIT(-GVL_Limits.TANK_FLOW_MAX_M3H, stOptimizer.fTankFlowM3h, GVL_Limits.TANK_FLOW_MAX_M3H);
+    fTargetC := LIMIT(GVL_Limits.CHW_SETPOINT_MIN_C, stOptimizer.fChwSetpointC, GVL_Limits.CHW_SETPOINT_MAX_C);
+    fTargetFlow := LIMIT(-GVL_Limits.TANK_FLOW_MAX_M3H, stOptimizer.fTankFlowM3h, GVL_Limits.TANK_FLOW_MAX_M3H);
     nChillers := LIMIT(0, stOptimizer.nChillers, GVL_Limits.UNITS_ON_DUTY);
     bFreeCooling := stOptimizer.bFreeCooling;
-    bLimited := fChwSetpointC <> stOptimizer.fChwSetpointC
-        OR fTankFlowM3h <> stOptimizer.fTankFlowM3h
+    bLimited := fTargetC <> stOptimizer.fChwSetpointC
+        OR fTargetFlow <> stOptimizer.fTankFlowM3h
         OR nChillers <> stOptimizer.nChillers;
 
     // An empty tank cannot give cold water and a full one cannot take more.
-    IF (fTankFlowM3h < 0.0 AND fTankColdPercent <= GVL_Limits.TANK_EMPTY_PERCENT)
-        OR (fTankFlowM3h > 0.0 AND fTankColdPercent >= GVL_Limits.TANK_FULL_PERCENT) THEN
+    // This stop has no ramp.
+    IF (fTargetFlow < 0.0 AND fTankColdPercent <= GVL_Limits.TANK_EMPTY_PERCENT)
+        OR (fTargetFlow > 0.0 AND fTankColdPercent >= GVL_Limits.TANK_FULL_PERCENT) THEN
+        fTargetFlow := 0.0;
         fTankFlowM3h := 0.0;
     END_IF
+
+    // Ramps. A jump would leave the servers warm until pumps and tower follow.
+    fMaxChangeC := GVL_Limits.SETPOINT_RAMP_K_PER_MIN * fStepS / 60.0;
+    fMaxChangeFlow := GVL_Limits.TANK_RAMP_M3H_PER_MIN * fStepS / 60.0;
+    fChwSetpointC := fChwSetpointC + LIMIT(-fMaxChangeC, fTargetC - fChwSetpointC, fMaxChangeC);
+    fTankFlowM3h := fTankFlowM3h + LIMIT(-fMaxChangeFlow, fTargetFlow - fTankFlowM3h, fMaxChangeFlow);
 ELSE
     // Safe values that work on every day of the year.
     fChwSetpointC := GVL_Limits.CHW_SETPOINT_SAFE_C;

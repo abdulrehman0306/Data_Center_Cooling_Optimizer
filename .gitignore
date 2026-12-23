@@ -20,3 +20,7 @@ TrialLicense*
 
 # Raw weather files, made again by inputs/download_weather.py
 data/raw/
+
+# Calculated again when it is missing
+data/power_table.npz
+data/optimizer_runs/

@@ -1,0 +1,9 @@
+date,controller,cooling_kwh,chiller_starts,highest_server_inlet_c,tank_heat_change_kwh,cooling_kwh_in_15_minute_steps
+2025-01-15,baseline,5090.94,0,25.01,5.98,5090.52
+2025-01-15,optimizer,2112.56,0,25.33,385.66,2111.45
+2025-04-15,baseline,5289.09,0,25.01,5.98,5289.29
+2025-04-15,optimizer,3964.78,0,25.14,1183.71,3971.2
+2025-07-15,baseline,5581.87,0,25.01,5.98,5578.62
+2025-07-15,optimizer,4630.31,4,25.25,1675.2,4588.26
+2025-10-15,baseline,5210.42,0,25.01,5.98,5210.22
+2025-10-15,optimizer,3873.69,0,25.14,842.78,3878.85
