@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="E_PumpTripCause" Id="{7cdaf5f0-5f7b-4db8-a112-8b118fa59aa8}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+// Why a pump or the tower fan tripped, see FB_Pump.
+// The values are fixed, because Python reads them as numbers.
+TYPE E_PumpTripCause :
+(
+    NONE                := 0,
+    DRIVE_FAULT         := 1,   // fault message of the drive
+    NO_RUN_FEEDBACK     := 2
+) INT;
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

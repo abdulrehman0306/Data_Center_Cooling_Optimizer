@@ -5,10 +5,16 @@ import time
 
 import pyads
 
+from plc_link.plant_types import PumpTripCause
+
 # ADS port of the first PLC program in a TwinCAT 3 runtime.
 PLC_PORT = 851
 
-TRIP_CAUSES = {0: "none", 1: "drive fault", 2: "no run feedback"}
+TRIP_CAUSES = {
+    PumpTripCause.NONE: "none",
+    PumpTripCause.DRIVE_FAULT: "drive fault",
+    PumpTripCause.NO_RUN_FEEDBACK: "no run feedback",
+}
 
 STATUS_TYPES = {
     "bRunCommand": pyads.PLCTYPE_BOOL,

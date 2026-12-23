@@ -4,7 +4,7 @@ The control is either the PLC (TwinCatControl) or its Python copy (PlantControl)
 """
 
 from plant.live import LivePlant
-from plc_link.plant_types import OperatorCommands, OptimizerSetpoints, PlantOutputs
+from plc_link.plant_types import ChillerState, OperatorCommands, OptimizerSetpoints, PlantOutputs
 
 
 class ClosedLoop:
@@ -50,4 +50,4 @@ class ClosedLoop:
 
     def chillers_running(self):
         """Numbers of the chillers in the state running."""
-        return [i + 1 for i in range(3) if self.status.nChillerState[i] == 3]
+        return [i + 1 for i in range(3) if self.status.nChillerState[i] == ChillerState.RUNNING]

@@ -47,7 +47,7 @@ GVL_Pump.bResetCmd := FALSE;
 GVL_Pump.bRunCommand := fbPump.bRunCommand;
 GVL_Pump.bRunning := fbPump.bRunning;
 GVL_Pump.bTripped := fbPump.bTripped;
-GVL_Pump.nTripCause := fbPump.nTripCause;
+GVL_Pump.nTripCause := fbPump.eTripCause;
 GVL_Pump.fRunHours := fbPump.fRunHours;
 
 // ----- Cooling plant -----

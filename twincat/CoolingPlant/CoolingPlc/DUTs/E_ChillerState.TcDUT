@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="E_ChillerState" Id="{16a4175e-8e51-4e22-97e1-a0c8e26a0384}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+// State of a chiller, see FB_Chiller.
+// The values are fixed, because Python reads them as numbers.
+TYPE E_ChillerState :
+(
+    OFF                 := 0,
+    WAIT_FLOW           := 1,   // valves open, wait for both water flows
+    STARTING            := 2,   // start command given, wait for the feedback
+    RUNNING             := 3,
+    STOPPING            := 4,   // command off, the water still flows
+    TRIPPED             := 5    // locked until the reset
+) INT;
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

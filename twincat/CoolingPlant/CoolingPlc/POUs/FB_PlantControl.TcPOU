@@ -212,11 +212,11 @@ FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
     stOutputs.bChillerValve[i] := fbChiller[i].bValveOpen;
     stOutputs.bChwPumpRun[i] := fbChwPump[i].bRunCommand;
     stOutputs.bCwPumpRun[i] := fbCwPump[i].bRunCommand;
-    stStatus.nChillerState[i] := fbChiller[i].nState;
-    stStatus.nChillerTrip[i] := fbChiller[i].nTripCause;
+    stStatus.nChillerState[i] := fbChiller[i].eState;
+    stStatus.nChillerTrip[i] := fbChiller[i].eTripCause;
     stStatus.fChillerRunHours[i] := fbChiller[i].fRunHours;
-    stStatus.nChwPumpTrip[i] := fbChwPump[i].nTripCause;
-    stStatus.nCwPumpTrip[i] := fbCwPump[i].nTripCause;
+    stStatus.nChwPumpTrip[i] := fbChwPump[i].eTripCause;
+    stStatus.nCwPumpTrip[i] := fbCwPump[i].eTripCause;
 END_FOR
 stOutputs.bFanRun := fbFan.bRunCommand;
 stOutputs.bFreeCoolingValve := fbStaging.bValveOpen;
@@ -229,7 +229,7 @@ stOutputs.fFanSpeed := fbFanSpeed.fOut;
 stStatus.nMode := fbSetpoints.nMode;
 stStatus.nChillersNeeded := fbStaging.nNeeded;
 stStatus.nHelp := fbStaging.nHelp;
-stStatus.nFanTrip := fbFan.nTripCause;
+stStatus.nFanTrip := fbFan.eTripCause;
 stStatus.bLinkOk := fbSetpoints.bLinkOk;
 stStatus.bSetpointLimited := fbSetpoints.bLimited;
 ]]></ST>

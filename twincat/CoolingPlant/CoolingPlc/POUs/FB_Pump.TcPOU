@@ -17,7 +17,7 @@ VAR_OUTPUT
     bRunCommand         : BOOL;
     bRunning            : BOOL;
     bTripped            : BOOL;
-    nTripCause          : INT;    // 0 = none, 1 = drive fault, 2 = no run feedback
+    eTripCause          : E_PumpTripCause := E_PumpTripCause.NONE;
     fRunHours           : LREAL;
 END_VAR
 VAR
@@ -42,17 +42,17 @@ fbFeedbackTimer(bIn := bRunCommand AND NOT bRunFeedback, fSetS := fFeedbackTimeo
 // below trips the pump again in the same cycle.
 IF fbResetEdge.Q THEN
     bTripped := FALSE;
-    nTripCause := 0;
+    eTripCause := E_PumpTripCause.NONE;
 END_IF
 
 // Keep the first cause, because later faults are often only a consequence.
 IF NOT bTripped THEN
     IF NOT bDriveHealthy THEN
         bTripped := TRUE;
-        nTripCause := 1;
+        eTripCause := E_PumpTripCause.DRIVE_FAULT;
     ELSIF fbFeedbackTimer.bDone THEN
         bTripped := TRUE;
-        nTripCause := 2;
+        eTripCause := E_PumpTripCause.NO_RUN_FEEDBACK;
     END_IF
 END_IF
 

@@ -22,11 +22,8 @@ VAR_OUTPUT
     bRunning            : BOOL;
     bAvailable          : BOOL := TRUE; // may be chosen by the selector
     bTripped            : BOOL;
-    // 0 = off, 1 = wait for flow, 2 = starting, 3 = running, 4 = stopping, 5 = tripped
-    nState              : INT;
-    // 0 = none, 1 = chiller fault, 2 = no run feedback, 3 = chilled water flow
-    // lost, 4 = condenser water flow lost, 5 = no flow at the start
-    nTripCause          : INT;
+    eState              : E_ChillerState := E_ChillerState.OFF;
+    eTripCause          : E_ChillerTripCause := E_ChillerTripCause.NONE;
     fRunHours           : LREAL;
 END_VAR
 VAR
@@ -39,7 +36,7 @@ VAR
     fbAfterRun          : FB_ProcessTimer;
     fRunS               : LREAL;    // time since the start
     fOffS               : LREAL := GVL_Limits.MIN_OFF_S;    // free to start after power-up
-    nNewTrip            : INT;
+    eNewTrip            : E_ChillerTripCause;
 END_VAR
 VAR PERSISTENT
     fRunSecondsTotal    : LREAL;
@@ -49,87 +46,93 @@ END_VAR
       <ST><![CDATA[fbResetEdge(CLK := bReset);
 
 // Timers for the interlocks. Short drops of the flow switch are ignored.
-fbFlowStable(bIn := nState = 1 AND bChwFlow AND bCwFlow, fSetS := GVL_Limits.FLOW_STABLE_S, fStepS := fStepS);
-fbFlowStart(bIn := nState = 1, fSetS := GVL_Limits.FLOW_START_TIMEOUT_S, fStepS := fStepS);
+fbFlowStable(bIn := eState = E_ChillerState.WAIT_FLOW AND bChwFlow AND bCwFlow, fSetS := GVL_Limits.FLOW_STABLE_S, fStepS := fStepS);
+fbFlowStart(bIn := eState = E_ChillerState.WAIT_FLOW, fSetS := GVL_Limits.FLOW_START_TIMEOUT_S, fStepS := fStepS);
 fbFeedback(bIn := bRunCommand AND NOT bRunFeedback, fSetS := GVL_Limits.CHILLER_FEEDBACK_S, fStepS := fStepS);
 fbChwLost(bIn := bRunCommand AND NOT bChwFlow, fSetS := GVL_Limits.FLOW_LOST_S, fStepS := fStepS);
 fbCwLost(bIn := bRunCommand AND NOT bCwFlow, fSetS := GVL_Limits.FLOW_LOST_S, fStepS := fStepS);
-fbAfterRun(bIn := nState = 4 AND NOT bRunFeedback, fSetS := GVL_Limits.CHILLER_AFTER_RUN_S, fStepS := fStepS);
+fbAfterRun(bIn := eState = E_ChillerState.STOPPING AND NOT bRunFeedback, fSetS := GVL_Limits.CHILLER_AFTER_RUN_S, fStepS := fStepS);
 
-IF nState = 0 OR nState = 5 THEN
+IF eState = E_ChillerState.OFF OR eState = E_ChillerState.TRIPPED THEN
     fOffS := fOffS + fStepS;
 END_IF
-IF nState = 3 THEN
+IF eState = E_ChillerState.RUNNING THEN
     fRunS := fRunS + fStepS;
 END_IF
 
 // Reset first. If the fault is still there, the checks below trip again.
-IF nState = 5 AND fbResetEdge.Q THEN
-    nState := 0;
-    nTripCause := 0;
+IF eState = E_ChillerState.TRIPPED AND fbResetEdge.Q THEN
+    eState := E_ChillerState.OFF;
+    eTripCause := E_ChillerTripCause.NONE;
 END_IF
 
 // Trips work in every state. The first cause is kept.
-nNewTrip := 0;
+eNewTrip := E_ChillerTripCause.NONE;
 IF NOT bHealthy THEN
-    nNewTrip := 1;
+    eNewTrip := E_ChillerTripCause.CHILLER_FAULT;
 ELSIF fbFeedback.bDone THEN
-    nNewTrip := 2;
+    eNewTrip := E_ChillerTripCause.NO_RUN_FEEDBACK;
 ELSIF fbChwLost.bDone THEN
-    nNewTrip := 3;
+    eNewTrip := E_ChillerTripCause.CHW_FLOW_LOST;
 ELSIF fbCwLost.bDone THEN
-    nNewTrip := 4;
+    eNewTrip := E_ChillerTripCause.CW_FLOW_LOST;
 ELSIF fbFlowStart.bDone AND NOT fbFlowStable.bDone THEN
-    nNewTrip := 5;
+    eNewTrip := E_ChillerTripCause.NO_FLOW_AT_START;
 END_IF
-IF nNewTrip > 0 AND nState <> 5 THEN
+IF eNewTrip <> E_ChillerTripCause.NONE AND eState <> E_ChillerState.TRIPPED THEN
     // A chiller that did not run keeps the off time it already has.
-    IF nState >= 2 THEN
+    IF eState <> E_ChillerState.OFF AND eState <> E_ChillerState.WAIT_FLOW THEN
         fOffS := 0.0;
     END_IF
-    nState := 5;
-    nTripCause := nNewTrip;
+    eState := E_ChillerState.TRIPPED;
+    eTripCause := eNewTrip;
 END_IF
 
-CASE nState OF
-    0:  // Off. The short pause between two starts protects the motor.
+CASE eState OF
+    E_ChillerState.OFF:
+        // Off. The short pause between two starts protects the motor.
         IF bRequest AND NOT bStopNow AND fOffS >= GVL_Limits.MIN_OFF_S THEN
-            nState := 1;
+            eState := E_ChillerState.WAIT_FLOW;
         END_IF
 
-    1:  // The valves are open, wait until both flows are proven.
+    E_ChillerState.WAIT_FLOW:
+        // The valves are open, wait until both flows are proven.
         IF NOT bRequest OR bStopNow THEN
-            nState := 0;
+            eState := E_ChillerState.OFF;
         ELSIF fbFlowStable.bDone THEN
-            nState := 2;
+            eState := E_ChillerState.STARTING;
         END_IF
 
-    2:  // Start command given, wait for the feedback.
+    E_ChillerState.STARTING:
+        // Start command given, wait for the feedback.
         IF bStopNow THEN
-            nState := 4;
+            eState := E_ChillerState.STOPPING;
         ELSIF bRunFeedback THEN
-            nState := 3;
+            eState := E_ChillerState.RUNNING;
             fRunS := 0.0;
         END_IF
 
-    3:  // Running. A stop request must wait for the shortest run time.
+    E_ChillerState.RUNNING:
+        // Running. A stop request must wait for the shortest run time.
         IF bStopNow OR (NOT bRequest AND fRunS >= GVL_Limits.MIN_RUN_S) THEN
-            nState := 4;
+            eState := E_ChillerState.STOPPING;
         END_IF
 
-    4:  // Command off. The water keeps flowing for a while to take the rest
+    E_ChillerState.STOPPING:
+        // Command off. The water keeps flowing for a while to take the rest
         // of the cold and the heat out of the chiller.
         IF fbAfterRun.bDone THEN
-            nState := 0;
+            eState := E_ChillerState.OFF;
             fOffS := 0.0;
         END_IF
 END_CASE
 
-bRunCommand := nState = 2 OR nState = 3;
-bValveOpen := nState >= 1 AND nState <= 4;
-bRunning := nState = 3 AND bRunFeedback;
-bTripped := nState = 5;
-bAvailable := (nState >= 1 AND nState <= 3) OR (nState = 0 AND fOffS >= GVL_Limits.MIN_OFF_S);
+bRunCommand := eState = E_ChillerState.STARTING OR eState = E_ChillerState.RUNNING;
+bValveOpen := eState <> E_ChillerState.OFF AND eState <> E_ChillerState.TRIPPED;
+bRunning := eState = E_ChillerState.RUNNING AND bRunFeedback;
+bTripped := eState = E_ChillerState.TRIPPED;
+bAvailable := eState = E_ChillerState.WAIT_FLOW OR bRunCommand
+    OR (eState = E_ChillerState.OFF AND fOffS >= GVL_Limits.MIN_OFF_S);
 
 IF bRunning THEN
     fRunSecondsTotal := fRunSecondsTotal + fStepS;

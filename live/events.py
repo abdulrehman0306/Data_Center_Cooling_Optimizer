@@ -1,6 +1,15 @@
 """Writes down what happens in the plant, like the message list of an operator."""
 
-CHILLER_STATES = ["off", "waits for water flow", "starting", "running", "stopping", "TRIPPED"]
+from plc_link.plant_types import ChillerState
+
+CHILLER_STATES = {
+    ChillerState.OFF: "off",
+    ChillerState.WAIT_FLOW: "waits for water flow",
+    ChillerState.STARTING: "starting",
+    ChillerState.RUNNING: "running",
+    ChillerState.STOPPING: "stopping",
+    ChillerState.TRIPPED: "TRIPPED",
+}
 CONTROL_MODES = ["plant is off", "PLC uses its own safe setpoints", "PLC follows the optimizer"]
 # Same order as in FB_PlantControl
 ALARM_TEXTS = (

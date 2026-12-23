@@ -7,7 +7,8 @@ two can be read side by side. The reasons for the rules are explained there.
 """
 
 from control import plc_limits as limits
-from plc_link.plant_types import PlantOutputs, PlantStatus
+from plc_link.plant_types import (
+    ChillerState, ChillerTripCause, PlantOutputs, PlantStatus, PumpTripCause)
 
 UNITS = range(limits.UNITS_INSTALLED)
 
@@ -48,11 +49,11 @@ class Pump:
         self.feedback_timer = ProcessTimer()
         self.run_command = False
         self.running = False
-        self.trip_cause = 0
+        self.trip_cause = PumpTripCause.NONE
 
     @property
     def tripped(self):
-        return self.trip_cause != 0
+        return self.trip_cause != PumpTripCause.NONE
 
     def step(self, start, reset, feedback, healthy, step_s):
         start_now = self.start_edge.step(start)
@@ -61,12 +62,12 @@ class Pump:
             self.run_command and not feedback, limits.PUMP_FEEDBACK_S, step_s)
 
         if reset_now:
-            self.trip_cause = 0
-        if self.trip_cause == 0:
+            self.trip_cause = PumpTripCause.NONE
+        if self.trip_cause == PumpTripCause.NONE:
             if not healthy:
-                self.trip_cause = 1
+                self.trip_cause = PumpTripCause.DRIVE_FAULT
             elif no_feedback:
-                self.trip_cause = 2
+                self.trip_cause = PumpTripCause.NO_RUN_FEEDBACK
 
         if not start or self.tripped:
             self.run_command = False
@@ -101,8 +102,6 @@ class DutySelector:
 class Chiller:
     """FB_Chiller: start and stop sequence with interlocks."""
 
-    OFF, WAIT_FLOW, STARTING, RUNNING, STOPPING, TRIPPED = range(6)
-
     def __init__(self):
         self.reset_edge = RisingEdge()
         self.flow_stable = ProcessTimer()
@@ -113,8 +112,8 @@ class Chiller:
         self.after_run = ProcessTimer()
         self.run_s = 0.0
         self.off_s = limits.MIN_OFF_S
-        self.state = self.OFF
-        self.trip_cause = 0
+        self.state = ChillerState.OFF
+        self.trip_cause = ChillerTripCause.NONE
         self.run_command = False
         self.valve_open = False
         self.running = False
@@ -123,7 +122,7 @@ class Chiller:
 
     def step(self, request, stop_now, reset, healthy, feedback, chw_flow, cw_flow, step_s):
         reset_now = self.reset_edge.step(reset)
-        waiting = self.state == self.WAIT_FLOW
+        waiting = self.state == ChillerState.WAIT_FLOW
         flow_ok = self.flow_stable.step(waiting and chw_flow and cw_flow, limits.FLOW_STABLE_S, step_s)
         flow_late = self.flow_start.step(waiting, limits.FLOW_START_TIMEOUT_S, step_s)
         no_feedback = self.feedback_timer.step(
@@ -131,62 +130,62 @@ class Chiller:
         chw_lost = self.chw_lost.step(self.run_command and not chw_flow, limits.FLOW_LOST_S, step_s)
         cw_lost = self.cw_lost.step(self.run_command and not cw_flow, limits.FLOW_LOST_S, step_s)
         after_run_over = self.after_run.step(
-            self.state == self.STOPPING and not feedback, limits.CHILLER_AFTER_RUN_S, step_s)
+            self.state == ChillerState.STOPPING and not feedback, limits.CHILLER_AFTER_RUN_S, step_s)
 
-        if self.state in (self.OFF, self.TRIPPED):
+        if self.state in (ChillerState.OFF, ChillerState.TRIPPED):
             self.off_s += step_s
-        if self.state == self.RUNNING:
+        if self.state == ChillerState.RUNNING:
             self.run_s += step_s
 
-        if self.state == self.TRIPPED and reset_now:
-            self.state = self.OFF
-            self.trip_cause = 0
+        if self.state == ChillerState.TRIPPED and reset_now:
+            self.state = ChillerState.OFF
+            self.trip_cause = ChillerTripCause.NONE
 
-        new_trip = 0
+        new_trip = ChillerTripCause.NONE
         if not healthy:
-            new_trip = 1
+            new_trip = ChillerTripCause.CHILLER_FAULT
         elif no_feedback:
-            new_trip = 2
+            new_trip = ChillerTripCause.NO_RUN_FEEDBACK
         elif chw_lost:
-            new_trip = 3
+            new_trip = ChillerTripCause.CHW_FLOW_LOST
         elif cw_lost:
-            new_trip = 4
+            new_trip = ChillerTripCause.CW_FLOW_LOST
         elif flow_late and not flow_ok:
-            new_trip = 5
-        if new_trip > 0 and self.state != self.TRIPPED:
-            if self.state >= self.STARTING:
+            new_trip = ChillerTripCause.NO_FLOW_AT_START
+        if new_trip != ChillerTripCause.NONE and self.state != ChillerState.TRIPPED:
+            if self.state not in (ChillerState.OFF, ChillerState.WAIT_FLOW):
                 self.off_s = 0.0
-            self.state = self.TRIPPED
+            self.state = ChillerState.TRIPPED
             self.trip_cause = new_trip
 
-        if self.state == self.OFF:
+        if self.state == ChillerState.OFF:
             if request and not stop_now and self.off_s >= limits.MIN_OFF_S:
-                self.state = self.WAIT_FLOW
-        elif self.state == self.WAIT_FLOW:
+                self.state = ChillerState.WAIT_FLOW
+        elif self.state == ChillerState.WAIT_FLOW:
             if not request or stop_now:
-                self.state = self.OFF
+                self.state = ChillerState.OFF
             elif flow_ok:
-                self.state = self.STARTING
-        elif self.state == self.STARTING:
+                self.state = ChillerState.STARTING
+        elif self.state == ChillerState.STARTING:
             if stop_now:
-                self.state = self.STOPPING
+                self.state = ChillerState.STOPPING
             elif feedback:
-                self.state = self.RUNNING
+                self.state = ChillerState.RUNNING
                 self.run_s = 0.0
-        elif self.state == self.RUNNING:
+        elif self.state == ChillerState.RUNNING:
             if stop_now or (not request and self.run_s >= limits.MIN_RUN_S):
-                self.state = self.STOPPING
-        elif self.state == self.STOPPING:
+                self.state = ChillerState.STOPPING
+        elif self.state == ChillerState.STOPPING:
             if after_run_over:
-                self.state = self.OFF
+                self.state = ChillerState.OFF
                 self.off_s = 0.0
 
-        self.run_command = self.state in (self.STARTING, self.RUNNING)
-        self.valve_open = self.WAIT_FLOW <= self.state <= self.STOPPING
-        self.running = self.state == self.RUNNING and feedback
+        self.run_command = self.state in (ChillerState.STARTING, ChillerState.RUNNING)
+        self.valve_open = self.state not in (ChillerState.OFF, ChillerState.TRIPPED)
+        self.running = self.state == ChillerState.RUNNING and feedback
         self.available = (
-            self.WAIT_FLOW <= self.state <= self.RUNNING
-            or (self.state == self.OFF and self.off_s >= limits.MIN_OFF_S)
+            self.state == ChillerState.WAIT_FLOW or self.run_command
+            or (self.state == ChillerState.OFF and self.off_s >= limits.MIN_OFF_S)
         )
         if self.running:
             self.run_seconds_total += step_s
@@ -442,7 +441,7 @@ class PlantControl:
 
         # 8. Alarms, in the order of the PLC list
         missing = (self.chiller_selector.missing, self.chw_pump_selector.missing, self.cw_pump_selector.missing)
-        conditions = [c.state == Chiller.TRIPPED for c in self.chillers]
+        conditions = [c.state == ChillerState.TRIPPED for c in self.chillers]
         conditions += [p.tripped for p in self.chw_pumps]
         conditions += [p.tripped for p in self.cw_pumps]
         conditions += [

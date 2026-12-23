@@ -13,6 +13,7 @@ import pandas as pd
 
 import settings
 from control.closed_loop import ClosedLoop
+from plc_link.plant_types import ChillerState
 from stage2_report import AQUA, BLUE, INK, MUTED, ORANGE, style
 
 OUTPUT = Path("results/stage5")
@@ -56,7 +57,7 @@ def main():
 
     table = pd.DataFrame(rows).set_index("time_s")
     table.round(3).to_csv(OUTPUT / "chiller_trip.csv")
-    running = table[(table.index > TRIP_AT_S) & (table["standby_state"] == 3)]
+    running = table[(table.index > TRIP_AT_S) & (table["standby_state"] == ChillerState.RUNNING)]
     print(f"Controlled by: {name}")
     print(f"Standby chiller running after {running.index[0] - TRIP_AT_S:.0f} s")
     print(f"Highest supply temperature {table['chw_supply_c'].max():.2f} C")

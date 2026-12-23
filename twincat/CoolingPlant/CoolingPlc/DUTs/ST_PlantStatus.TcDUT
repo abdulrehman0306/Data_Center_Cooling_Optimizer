@@ -9,9 +9,9 @@ STRUCT
     nMode               : INT;      // 0 = off, 1 = local, 2 = follows the optimizer
     nChillersNeeded     : INT;
     nHelp               : INT;      // chillers added by the PLC itself
-    nChillerState       : ARRAY[1..3] OF INT;   // see FB_Chiller
-    nChillerTrip        : ARRAY[1..3] OF INT;   // see FB_Chiller
-    nChwPumpTrip        : ARRAY[1..3] OF INT;   // see FB_Pump
+    nChillerState       : ARRAY[1..3] OF INT;   // see E_ChillerState
+    nChillerTrip        : ARRAY[1..3] OF INT;   // see E_ChillerTripCause
+    nChwPumpTrip        : ARRAY[1..3] OF INT;   // see E_PumpTripCause
     nCwPumpTrip         : ARRAY[1..3] OF INT;
     nFanTrip            : INT;
     nAlarmState         : ARRAY[1..15] OF INT;  // see FB_Alarm

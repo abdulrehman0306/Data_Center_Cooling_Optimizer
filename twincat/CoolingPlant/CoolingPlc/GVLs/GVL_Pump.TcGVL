@@ -17,7 +17,7 @@ VAR_GLOBAL
     bRunCommand         : BOOL;   // PLC output to the drive
     bRunning            : BOOL;   // command given and feedback received
     bTripped            : BOOL;   // latched until the operator resets it
-    nTripCause          : INT;    // 0 = none, 1 = drive fault, 2 = no run feedback
+    nTripCause          : INT;    // see E_PumpTripCause
     fRunHours           : LREAL;  // running time in hours
 END_VAR
 ]]></Declaration>

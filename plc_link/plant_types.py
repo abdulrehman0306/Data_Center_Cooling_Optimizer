@@ -2,13 +2,45 @@
 
 These structures have the same order and types as the ST_ types in the PLC
 project. The Python copy of the PLC rules uses them too, so both can be compared
-value by value. Lists have three entries, index 0 is unit 1.
+value by value. Lists have three entries, index 0 is unit 1. The states and trip
+causes have the same names and values as the E_ types in the PLC project.
 """
 
 import ctypes
+from enum import IntEnum
 
 Bool3 = ctypes.c_bool * 3
 Int3 = ctypes.c_int16 * 3
+
+
+class ChillerState(IntEnum):
+    """State of a chiller (E_ChillerState)."""
+
+    OFF = 0
+    WAIT_FLOW = 1
+    STARTING = 2
+    RUNNING = 3
+    STOPPING = 4
+    TRIPPED = 5
+
+
+class ChillerTripCause(IntEnum):
+    """Why a chiller tripped (E_ChillerTripCause)."""
+
+    NONE = 0
+    CHILLER_FAULT = 1
+    NO_RUN_FEEDBACK = 2
+    CHW_FLOW_LOST = 3
+    CW_FLOW_LOST = 4
+    NO_FLOW_AT_START = 5
+
+
+class PumpTripCause(IntEnum):
+    """Why a pump or the tower fan tripped (E_PumpTripCause)."""
+
+    NONE = 0
+    DRIVE_FAULT = 1
+    NO_RUN_FEEDBACK = 2
 
 
 class PlantInputs(ctypes.Structure):
