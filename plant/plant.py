@@ -4,6 +4,8 @@ Water path: hall -> free cooling heat exchanger -> chillers -> hall.
 Tower water path: tower -> free cooling heat exchanger -> chillers -> tower.
 """
 
+from functools import lru_cache
+
 import settings
 from plant.chiller import chiller_capacity_kw, chiller_power_kw
 from plant.hall import hall_heat_kw, needed_flow_m3_per_h, steady_inlet_c
@@ -71,16 +73,21 @@ def tower_loop(cooling_kw, chw_supply_c, chw_return_c, chw_flow, cw_flow, chille
     return result
 
 
-def hall_water(heat_kw, chw_supply_c, discharge, tank):
-    """Water temperature and flow in m3/h that the hall gets to remove its heat."""
+@lru_cache(maxsize=10000)
+def hall_water(heat_kw, chw_supply_c, discharge, tank_cold_c, inlet_setpoint_c):
+    """Water temperature and flow in m3/h that the hall gets to remove its heat.
+
+    The last results are kept, because the power table asks for the same hall
+    again with every outdoor temperature.
+    """
     # When the tank discharges, its cold water mixes into the supply.
     hall_supply_c = chw_supply_c
-    hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c)
+    hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c, inlet_setpoint_c)
     if discharge > 0:
         for _ in range(20):
             share = min(discharge / hall_flow, 1.0)
-            hall_supply_c = share * tank.cold_c + (1 - share) * chw_supply_c
-            hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c)
+            hall_supply_c = share * tank_cold_c + (1 - share) * chw_supply_c
+            hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c, inlet_setpoint_c)
         if discharge > hall_flow:
             raise ValueError("The tank discharges more water than the hall takes")
     return hall_supply_c, hall_flow
@@ -88,14 +95,15 @@ def hall_water(heat_kw, chw_supply_c, discharge, tank):
 
 def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_on,
                tower_setpoint_c=settings.TOWER_WATER_SETPOINT_C, tank_flow_m3_per_h=0.0, tank=None,
-               fan_sensitivity=0.0):
+               fan_sensitivity=0.0, inlet_setpoint_c=settings.SERVER_INLET_SETPOINT_C):
     """Calculate one steady state of the plant.
 
     Inputs: IT load in kW, wet-bulb and chilled water supply temperature in C,
     number of running chillers, free cooling on or off, tank flow in m3/h
     (positive = charging). fan_sensitivity is the extra server power per degree
     above 24 C as a share of the IT load, 0 = servers without this effect, as in
-    the results of Stages 3 to 9. Returns a dictionary, powers in kW.
+    the results of Stages 3 to 9. inlet_setpoint_c is the server inlet
+    temperature that the hall control holds, if the water is cold enough. Returns a dictionary, powers in kW.
     """
     discharge = max(-tank_flow_m3_per_h, 0.0)
     charge = max(tank_flow_m3_per_h, 0.0)
@@ -105,7 +113,8 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
     fan_extra_kw = 0.0
     for _ in range(50):
         heat_kw = hall_heat_kw(it_load_kw + fan_extra_kw)
-        hall_supply_c, hall_flow = hall_water(heat_kw, chw_supply_c, discharge, tank)
+        hall_supply_c, hall_flow = hall_water(
+            heat_kw, chw_supply_c, discharge, tank.cold_c if tank else None, inlet_setpoint_c)
         inlet_c = steady_inlet_c(heat_kw, hall_supply_c, hall_flow)
         new_extra_kw = server_fan_extra_kw(it_load_kw, inlet_c, fan_sensitivity)
         if abs(new_extra_kw - fan_extra_kw) < 0.0001:

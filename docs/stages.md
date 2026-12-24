@@ -512,3 +512,67 @@ The tables are in the [README](../README.md#total-energy-not-only-pue), all numb
 1. `python -m control.optimizer_run` calculates the optimizer years. This takes long, finished months are kept.
 2. `python stage10_report.py`
 3. `pytest tests/test_server_fans.py`
+
+## Stage 11: optimizer for total energy
+
+Until now the optimizer looked for the lowest cooling energy. With server fans in the model this is not the same as the lowest total energy. So it got a second goal, and the old one stays as an option.
+
+### What changed
+
+- `optimizer/planner.py`: `goal="cooling"` (as before) or `goal="total"`. The second one adds the extra server power, times 1.08 for the other loads that grow with it.
+- `choose_inlet=True` lets the optimizer choose the server inlet setpoint: 24, 24.5, 25, 25.5 or 26 °C. Before, the hall was always held at 25 °C, so neither goal could have changed the temperature much. The default is still 25 °C.
+- The highest setpoint is the limit that the plan already had, 1 K below the recommended 27 °C.
+- `optimizer/power_table.py` now has the inlet setpoint as one more input. At 25 °C the new table is identical to the old one.
+- A change of the inlet setpoint has the same small price in the plan as a change of the water temperature, so that it does not move without need. The size of this price is an assumption.
+- For comparison the simple rule was also calculated with 24 and 26 °C.
+
+Lowest cooling energy and lowest PUE are almost the same goal, but not exactly, because the extra server power is in the lower part of the PUE fraction. They differ only in hot weather, where all temperatures give nearly the same energy.
+
+### Results
+
+The tables are in the [README](../README.md#lowest-pue-or-lowest-total-energy), all numbers in `results/stage11/yearly_results.csv`.
+
+- Planning for total energy needs 4.4, 7.4 and 10.8 MWh less than planning for the lowest PUE (low, middle, high case). This is 0.04 to 0.10 % of the total energy.
+- The solver stops when a plan is within 0.2 % of the best one. For a year this is about 2.5 MWh, so the differences are larger than this, but in the low case not by much.
+- Choosing the temperature brings more than choosing the goal. Against the optimizer with fixed 25 °C, the old goal saves 47, 39 and 32 MWh and the new goal 51, 47 and 43 MWh.
+- Against the simple rule at 26 °C, the optimizer for total energy needs 72, 76 and 79 MWh less (0.7 %).
+
+Mean server inlet by month with the goal total energy, middle case:
+
+| Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 24.9 | 24.9 | 25.5 | 25.9 | 26.0 | 25.8 | 25.9 | 25.8 | 26.0 | 26.0 | 25.6 | 25.2 |
+
+With the goal lowest PUE it is 26.0 °C in every month.
+
+### Best temperature without tank and planning
+
+To see the reason, the plant was also calculated for 1000 kW in steady state, with the best water temperature and mode for each inlet. Total power in kW, middle case:
+
+| Wet-bulb temperature | 23 °C | 24 °C | 25 °C | 26 °C | 27 °C |
+|---|---|---|---|---|---|
+| -5 °C | 1162.7 | **1161.4** | 1164.9 | 1168.7 | 1172.7 |
+| 6 °C | 1230.5 | 1222.9 | 1222.4 | 1197.3 | **1188.9** |
+| 12 °C | 1270.5 | 1260.0 | 1255.5 | 1250.5 | **1248.0** |
+| 21 °C | **1319.3** | 1321.0 | 1326.8 | 1329.8 | 1330.7 |
+
+At 6 °C the jump between 25 and 26 °C is the chiller: with 26 °C it can stay off. All values are in `results/stage11/best_inlet_steady_state.csv`. The optimizer may not use the 23 and 27 °C columns.
+
+### Checks
+
+- `tests/test_total_energy_goal.py`: the inlet stays at 25 °C when the plan may not choose it, each goal is at least as good as the other one at its own number (with a small tolerance), and the estimate in the planner fits the plant model.
+- The comparison of the goals over two days is done without the tank. With the tank the two plans end with different amounts of cold water, and then the energy of two days cannot be compared.
+- Every year has all 8760 hours, less than 0.5 kW missing cooling and a server inlet of at most 26 °C.
+
+### Limits
+
+- The PLC holds 25 °C and has no setpoint for the server inlet. The changing temperature was given directly to the plant model.
+- The best temperature is at 24 °C in cold weather because the model has no extra server power below 24 °C. This threshold is from one source from 2011, see stage 10.
+- In mild weather the best value is at the upper limit of 26 °C.
+- One weather year and one assumed plant.
+
+### How to run it
+
+1. `python -m control.optimizer_run` calculates the optimizer years. This takes long, finished months are kept.
+2. `python stage11_report.py`
+3. `pytest tests/test_total_energy_goal.py`

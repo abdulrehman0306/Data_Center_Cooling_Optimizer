@@ -45,7 +45,8 @@ def test_periods_cover_24_hours():
 
 def test_table_gives_the_power_of_the_plant_model(table):
     # Halfway between two table points: 2.5 C wet-bulb. Mode 0 = only free cooling.
-    power = power_table.power_for_periods(table, constant(2.5), constant(1000), 11.0, 22.0)
+    power, _ = power_table.power_for_periods(table, constant(2.5), constant(1000), 11.0, 22.0)
+    power = power[:, list(power_table.INLET_SETPOINTS_C).index(25.0)]
     supply = list(power_table.SUPPLY_TEMPS_C).index(14.0)
     no_flow = list(power_table.TANK_FLOWS_M3_PER_H).index(0.0)
     exact = plant_step(1000, 2.5, 14.0, 0, True)["cooling_power_kw"]

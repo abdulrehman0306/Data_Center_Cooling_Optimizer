@@ -25,40 +25,46 @@ def cooling_is_enough(result):
     return result["missing_cooling_kw"] <= 0.5 and result["server_inlet_c"] <= limits.INLET_WARNING_C
 
 
-def run_plant(it_load_kw, wet_bulb_c, supply_c, chillers, free_cooling, tank_flow, tank, fan_sensitivity):
+def run_plant(it_load_kw, wet_bulb_c, supply_c, chillers, free_cooling, tank_flow, tank, fan_sensitivity,
+              inlet_setpoint_c):
     """One plant step. The tank flow is reduced when the hall takes less water."""
     for flow in (tank_flow, tank_flow / 2, 0.0):
         try:
             return plant_step(it_load_kw, wet_bulb_c, supply_c, chillers, free_cooling,
                               tank_flow_m3_per_h=flow, tank=tank,
-                              fan_sensitivity=fan_sensitivity), flow
+                              fan_sensitivity=fan_sensitivity, inlet_setpoint_c=inlet_setpoint_c), flow
         except ValueError:
             continue
     raise RuntimeError("No tank flow was possible")
 
 
 def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_SEED, steps=None,
-                  fan_sensitivity=0.0):
+                  fan_sensitivity=0.0, goal="cooling", choose_inlet=False):
     """Simulate the optimizer. Returns one row for each 15 minutes.
 
     steps: how many rows of the inputs are simulated (default all). The rows
     after that are only used for the forecast.
-    fan_sensitivity: extra server power in warm air. Only the plant has it. The
-    planner does not know about it and still looks for the lowest cooling energy.
+    fan_sensitivity: extra server power in warm air.
+    goal, choose_inlet: see optimizer/planner.py. When the server inlet is fixed,
+    the planner does not know about the extra server power, as in Stage 10.
     """
     step_h = settings.TIME_STEP_H
-    planner = Planner(use_tank)
+    planner = Planner(use_tank, goal, choose_inlet, fan_sensitivity if choose_inlet else 0.0)
     forecast = Forecast(inputs, forecast_error, seed)
     plc = Setpoints()
     suggestion = OptimizerSetpoints()
     tank = Tank(settings.TANK_VOLUME_M3 / 2, cold_c=10.0, warm_c=20.0)
     chillers, free_cooling = settings.CHILLERS_ON_DUTY, False
+    inlet_setpoint_c = settings.SERVER_INLET_SETPOINT_C
     rows = []
 
     simulated = inputs.iloc[:steps]
     for step, now in enumerate(simulated.itertuples()):
         wet_bulbs, loads = forecast.at(step)
-        plan = planner.plan(wet_bulbs, loads, tank, chillers, free_cooling, plc.chw_setpoint_c)
+        plan = planner.plan(wet_bulbs, loads, tank, chillers, free_cooling, plc.chw_setpoint_c, inlet_setpoint_c)
+        # The PLC of this project holds a fixed server inlet temperature. So this
+        # value goes straight to the plant model, inside the limits of the plan.
+        inlet_setpoint_c = plan.inlet_setpoint_c[0]
 
         # Python suggests, the PLC checks.
         suggestion.nHeartbeat += 1
@@ -76,7 +82,8 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
             # go on as before and the fan runs at full speed.
             chillers = max(chillers, 1)
             result, tank_flow = run_plant(
-                now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers, False, 0.0, tank, fan_sensitivity)
+                now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers, False, 0.0, tank, fan_sensitivity,
+                inlet_setpoint_c)
             extra_kw = settings.TOWER_FAN_POWER_KW - result["tower_fan_power_kw"]
             result["tower_fan_power_kw"] += extra_kw
             result["cooling_power_kw"] += extra_kw
@@ -86,7 +93,7 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
             wanted = possible_flow_m3_per_h(tank, plc.tank_flow, step_h)
             result, tank_flow = run_plant(
                 now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers, plc.free_cooling, wanted, tank,
-                fan_sensitivity)
+                fan_sensitivity, inlet_setpoint_c)
 
         # The PLC adds a chiller when the cooling is too weak.
         help_needed = 0
@@ -95,7 +102,8 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
             help_needed += 1
             result, tank_flow = run_plant(
                 now.it_load_kw, now.wet_bulb_c, plc.chw_setpoint_c, chillers,
-                plc.free_cooling and not starts_free_cooling, tank_flow, tank, fan_sensitivity)
+                plc.free_cooling and not starts_free_cooling, tank_flow, tank, fan_sensitivity,
+                inlet_setpoint_c)
         free_cooling = plc.free_cooling
 
         tank, _ = tank_step(tank, tank_flow, plc.chw_setpoint_c, result["hall_return_c"], step_h)
@@ -103,6 +111,7 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
             chillers_on=chillers,
             free_cooling_on=free_cooling and not starts_free_cooling,
             chw_supply_c=plc.chw_setpoint_c,
+            inlet_setpoint_c=inlet_setpoint_c,
             tank_flow_m3_per_h=tank_flow,
             tank_cold_m3=tank.cold_m3,
             tank_heat_kwh=tank.heat_content_kwh(),
@@ -113,14 +122,19 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
 
 
 RUNS = Path(__file__).parent.parent / "data" / "optimizer_runs"
-# Name: (forecast with error, tank used, extra server power per degree)
+# The settings of run_optimizer for each scenario
 SCENARIOS = {
-    "perfect_forecast": (False, True, 0.0),
-    "forecast_error": (True, True, 0.0),
-    "perfect_no_tank": (False, False, 0.0),
+    "perfect_forecast": dict(forecast_error=False),
+    "forecast_error": dict(forecast_error=True),
+    "perfect_no_tank": dict(forecast_error=False, use_tank=False),
 }
 for _case, _sensitivity in settings.SERVER_FAN_SENSITIVITY_PER_K.items():
-    SCENARIOS[f"server_fans_{_case}"] = (True, True, _sensitivity)
+    _fans = dict(forecast_error=True, fan_sensitivity=_sensitivity)
+    # Stage 10: server inlet fixed at 25 C, the planner does not know the fans.
+    SCENARIOS[f"server_fans_{_case}"] = _fans
+    # Stage 11: the plan also chooses the server inlet temperature.
+    SCENARIOS[f"lowest_cooling_{_case}"] = dict(**_fans, goal="cooling", choose_inlet=True)
+    SCENARIOS[f"lowest_total_{_case}"] = dict(**_fans, goal="total", choose_inlet=True)
 WARM_UP_DAYS = 2
 
 
@@ -139,9 +153,8 @@ def run_month(scenario, month):
     in_month = year.index.month == month
     last = year.index[in_month][-1]
     inputs = year.loc[first:last + pd.Timedelta(days=1)]
-    forecast_error, use_tank, fan_sensitivity = SCENARIOS[scenario]
-    result = run_optimizer(inputs, forecast_error, use_tank, seed=settings.FORECAST_SEED + month,
-                           steps=len(year.loc[first:last]), fan_sensitivity=fan_sensitivity)
+    result = run_optimizer(inputs, seed=settings.FORECAST_SEED + month,
+                           steps=len(year.loc[first:last]), **SCENARIOS[scenario])
     RUNS.mkdir(parents=True, exist_ok=True)
     result[result.index.month == month].round(5).to_csv(file)
 

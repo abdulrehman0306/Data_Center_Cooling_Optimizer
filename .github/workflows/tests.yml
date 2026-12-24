@@ -21,7 +21,7 @@ jobs:
               tests/test_plant_control.py tests/test_plc_against_copy.py
               tests/test_pump_twincat.py tests/test_live_plant.py tests/test_dashboard.py
           - part: optimizer and live system
-            files: tests/test_optimizer.py tests/test_live_system.py
+            files: tests/test_optimizer.py tests/test_total_energy_goal.py tests/test_live_system.py
     name: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v7

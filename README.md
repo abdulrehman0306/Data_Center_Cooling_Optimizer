@@ -16,6 +16,7 @@ A chiller trips on a hot afternoon and the PLC starts the next one. Recorded wit
 | Part that comes from planning ahead | **4.2 %** less than a simple rule that also uses free cooling well |
 | Yearly PUE | **1.227** instead of 1.296 |
 | Total energy of the site, with extra server power in warm air | **5.2 %** less, see [below](#total-energy-not-only-pue) |
+| Planning for lowest total energy instead of lowest PUE | only **0.04 to 0.10 %** less total energy, see [below](#lowest-pue-or-lowest-total-energy) |
 | Hours without any chiller | **3249** instead of 354.5 |
 | Chiller trip on a hot afternoon | next chiller runs after **26 s**, server inlet at most **25.1 °C** (limit 27 °C) |
 
@@ -146,7 +147,48 @@ What is left of the 592 MWh that the optimizer saves without this effect:
 
 Almost the whole saving stays. The reason is that the optimizer does not run the hall much warmer: the server inlet is 25.0 °C on average, and 24.9 °C with the baseline. All controls use the same 25 °C setpoint of the hall, so all of them pay nearly the same for the server fans. The saving comes from using free cooling more often.
 
-The percentage is smaller because it now refers to the whole site, and the servers use most of the energy. The optimizer needs 0.5 % less total energy than the simple rule. It still plans only for cooling energy and does not know about the server fans.
+The percentage is smaller because it now refers to the whole site, and the servers use most of the energy. The optimizer needs 0.5 % less total energy than the simple rule. In this table it plans only for cooling energy and does not know about the server fans.
+
+### Lowest PUE or lowest total energy?
+
+So far the hall was held at 25 °C. Now the optimizer may choose the server inlet between 24 and 26 °C, and it was run for a year with two goals: lowest cooling energy, which in practice gives the lowest PUE, and lowest total energy with the extra server power. The upper value is 1 °C below the recommended limit.
+
+Middle case, 0.425 % per °C:
+
+| | Total energy | PUE | Cooling | Extra server power | Free cooling, all or part | No chiller | Mean inlet |
+|---|---|---|---|---|---|---|---|
+| Simple rule, 24 °C | 10752 MWh | 1.245 | 1426 MWh | 0.0 MWh | 8384 h | 1910 h | 24.0 °C |
+| Simple rule, 25 °C | 10700 MWh | 1.234 | 1334 MWh | 36.7 MWh | 8760 h | 2107 h | 25.0 °C |
+| Simple rule, 26 °C | 10672 MWh | 1.225 | 1267 MWh | 73.4 MWh | 8760 h | 2262 h | 26.0 °C |
+| Optimizer, fixed 25 °C | 10643 MWh | 1.227 | 1277 MWh | 36.9 MWh | 8680 h | 3251 h | 25.0 °C |
+| Optimizer for lowest PUE | 10603 MWh | **1.218** | 1198 MWh | 73.3 MWh | 8748 h | 3837 h | 26.0 °C |
+| Optimizer for lowest total energy | **10596 MWh** | 1.219 | 1206 MWh | 59.7 MWh | 8760 h | 3830 h | 25.6 °C |
+
+![Lowest PUE against lowest total energy](results/stage11/lowest_pue_or_lowest_total.png)
+
+The two goals against each other in the three cases:
+
+| Extra IT power per °C above 24 °C | Total energy, goal PUE | Total energy, goal total | Difference | PUE of the two |
+|---|---|---|---|---|
+| 0.35 % (low) | 10588 MWh | 10583 MWh | 4.4 MWh (0.04 %) | 1.2176 / 1.2184 |
+| 0.425 % (middle) | 10603 MWh | 10596 MWh | 7.4 MWh (0.07 %) | 1.2176 / 1.2186 |
+| 0.5 % (high) | 10619 MWh | 10608 MWh | 10.8 MWh (0.10 %) | 1.2176 / 1.2189 |
+
+**The new goal changes very little.** The lowest PUE does need more total energy, but only 0.04 to 0.10 % more. Allowing up to 26 °C matters more: in the middle case it saves 39 MWh even with the old goal, and the new goal adds 7 MWh.
+
+![Server inlet that each goal chooses](results/stage11/best_server_inlet.png)
+
+The best temperature depends on the weather (wet-bulb temperature):
+
+- **Cold, about 1 °C and below: 24 °C.** Free cooling does all the work anyway. Warmer air saves little pump and fan power and costs more in the servers. Here the choice of the goal matters most.
+- **Mild, about 4 to 17 °C: 26 °C.** Warmer air lets free cooling do more of the work. This saves more than the server fans cost, so both goals want the same.
+- **Hot, about 20 °C and above: 24 °C.** Free cooling helps little. The differences are small.
+
+By season this is about 25 °C in winter and 26 °C in the rest of the year. The weather of 2025 was between 3 and 18 °C for 78 % of the hours, where both goals want nearly the same. This is why the result changes so little. In a colder or hotter climate the difference could be larger, but this was not calculated.
+
+If only one fixed temperature is possible, 26 °C is best for the simple rule in all three cases. In mild weather the best value is at the edge of the allowed range, so it could be even higher without the margin of 1 °C.
+
+The PUE can still point the wrong way. The simple rule at 26 °C has a lower PUE than the optimizer at 25 °C (1.225 and 1.227), but needs 29 MWh more.
 
 ### How much do the assumptions matter?
 
@@ -200,12 +242,13 @@ All five scenarios ran with TwinCAT. No limit was broken.
 - Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller. In the optimizer year the water was below 16 °C in 29 of these hours, and below 18.3 °C in 2071. A mixing valve that keeps 18.3 °C would cost little (table above). Without such a valve the effect would be larger, and this was not calculated.
 - The chiller curves are used outside their published range when the chilled water is warmer than 12.8 °C.
 - The extra power of the servers in warm air is a published range, not a measurement of this hall. The model does not include that faster server fans also move more air. The tables of assumptions, the scenarios and the dashboard are still without this extra power.
+- The PLC holds the server inlet at a fixed 25 °C. The inlet between 24 and 26 °C exists only in the year calculation, not in TwinCAT or in the dashboard.
 - Sensors never fail, and only one fault at a time was tested. The tower fan has no standby.
 - Water use of the cooling tower is not calculated.
 
 ## Next steps
 
-- Let the optimizer plan for the total energy, with the server fans.
+- Give the PLC a setpoint for the server inlet, with limits and a safe value, so that the optimizer can change it.
 - Test the same settings with a second weather year.
 - Add the minimum condenser water temperature of a real chiller.
 - Detect broken sensors in the PLC.

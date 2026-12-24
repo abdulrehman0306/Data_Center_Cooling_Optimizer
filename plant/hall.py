@@ -40,14 +40,14 @@ def steady_inlet_c(heat_kw, chw_supply_c, flow_m3_per_h):
     return server_inlet_c(return_air_c, heat_kw)
 
 
-def needed_flow_m3_per_h(heat_kw, chw_supply_c):
+def needed_flow_m3_per_h(heat_kw, chw_supply_c, inlet_setpoint_c=settings.SERVER_INLET_SETPOINT_C):
     """Water flow that holds the server inlet setpoint, within the pump limits.
 
     Warmer chilled water needs more flow. At the largest flow the inlet
     temperature starts to rise above the setpoint.
     """
     def too_much_flow(flow):
-        return settings.SERVER_INLET_SETPOINT_C - steady_inlet_c(heat_kw, chw_supply_c, flow)
+        return inlet_setpoint_c - steady_inlet_c(heat_kw, chw_supply_c, flow)
 
     return bisect(too_much_flow, MIN_FLOW_M3_PER_H, MAX_FLOW_M3_PER_H)
 

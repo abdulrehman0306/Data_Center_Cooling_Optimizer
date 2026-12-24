@@ -115,6 +115,9 @@ PLAN_FINE_STEPS = 4                 # the first hour in steps of 15 minutes
 PLAN_HOURS = 24
 PLAN_STRICT_PERIODS = 4             # yes/no decisions in the first hour
 PLAN_INLET_LIMIT_C = 26.0           # 1 K below the limit, for slow changes
+# Server inlet temperatures that the optimizer may choose (Stage 11). Below 24 C
+# the server fans save nothing more, 26 C is the limit of the plan.
+PLAN_INLET_SETPOINTS_C = [24.0, 24.5, 25.0, 25.5, 26.0]
 TANK_MIN_SHARE = 0.06               # the PLC stops the tank at 5 % and 95 %
 TANK_MAX_SHARE = 0.94
 TANK_END_SHARE = 0.50               # planned level after 24 hours

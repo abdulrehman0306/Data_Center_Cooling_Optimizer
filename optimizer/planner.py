@@ -3,6 +3,11 @@
 For each period the plan chooses one mode (number of chillers, free cooling) and
 a tank flow, so that the whole 24 hours need the least energy. Only the first
 15 minutes are used. Then the plan is made again with new measurements.
+
+There are two goals to choose from:
+- "cooling": the least cooling energy. In practice this is also the lowest PUE.
+- "total": the least energy of the whole site, with the extra power that the
+  servers need in warm air.
 """
 
 import warnings
@@ -14,7 +19,15 @@ from pyomo.common import tee
 from pyomo.contrib import appsi
 
 import settings
-from optimizer.power_table import MODES, SUPPLY_TEMPS_C, TANK_FLOWS_M3_PER_H, load_table, power_for_periods
+from optimizer.power_table import (
+    INLET_SETPOINTS_C,
+    MODES,
+    SUPPLY_TEMPS_C,
+    TANK_FLOWS_M3_PER_H,
+    load_table,
+    power_for_periods,
+)
+from plant.plant import other_loads_kw
 
 NOT_ALLOWED_KW = 1e5
 
@@ -43,11 +56,23 @@ class Plan:
     free_cooling: np.ndarray
     tank_flow: np.ndarray       # m3/h, positive = charging
     tank_m3: np.ndarray         # cold water at the end of each period
-    power_kw: np.ndarray
+    power_kw: np.ndarray        # cooling power
+    inlet_setpoint_c: np.ndarray  # server inlet temperature that the hall holds
 
 
 class Planner:
-    def __init__(self, use_tank=True):
+    """goal: "cooling" or "total", see above.
+    choose_inlet: True = the plan also chooses the server inlet temperature,
+    False = it stays at the fixed setpoint, as in Stages 6 to 10.
+    fan_sensitivity: extra server power per degree above 24 C, see servers.py.
+    """
+
+    def __init__(self, use_tank=True, goal="cooling", choose_inlet=False, fan_sensitivity=0.0):
+        if goal not in ("cooling", "total"):
+            raise ValueError(f"Unknown goal: {goal}")
+        self.goal = goal
+        self.choose_inlet = choose_inlet
+        self.fan_sensitivity = fan_sensitivity
         self.table = load_table()
         self.use_tank = use_tank
         self.model = self._build_model()
@@ -67,6 +92,7 @@ class Planner:
         m.mode = pyo.RangeSet(0, len(MODES) - 1)
         m.flow = pyo.RangeSet(0, len(TANK_FLOWS_M3_PER_H) - 1)
 
+        # Power that counts for the goal: cooling, or cooling and extra server power.
         m.power_kw = pyo.Param(m.t, m.mode, m.flow, mutable=True, initialize=0.0)
         m.tank_start_m3 = pyo.Param(mutable=True, initialize=100.0)
         m.chillers_before = pyo.Param(mutable=True, initialize=2.0)
@@ -133,26 +159,43 @@ class Planner:
         m.cost = pyo.Objective(expr=energy + starts + outside)
         return m
 
-    def plan(self, wet_bulbs_c, it_loads_kw, tank, chillers_before, free_cooling_before, supply_before_c):
+    def plan(self, wet_bulbs_c, it_loads_kw, tank, chillers_before, free_cooling_before, supply_before_c,
+             inlet_before_c=settings.SERVER_INLET_SETPOINT_C):
         """Make a plan.
 
         wet_bulbs_c and it_loads_kw have one value for each period, see
         PERIOD_TIMES_H. The first values are the measured ones. Returns a Plan.
         """
-        power = power_for_periods(self.table, wet_bulbs_c, it_loads_kw, tank.cold_c, tank.warm_c)
-        power = np.where(np.isnan(power), NOT_ALLOWED_KW, power)
+        power, server_extra = power_for_periods(
+            self.table, wet_bulbs_c, it_loads_kw, tank.cold_c, tank.warm_c, self.fan_sensitivity)
+        allowed = ~np.isnan(power)
         if not self.use_tank:
-            power[..., TANK_FLOWS_M3_PER_H != 0] = NOT_ALLOWED_KW
-        # The best supply temperature does not depend on the other periods. Many
-        # temperatures are almost equally good, so a small price keeps the plan
-        # near the present one.
-        change_k = np.abs(SUPPLY_TEMPS_C - supply_before_c)
-        price = settings.SETPOINT_CHANGE_COST_KW_PER_K * change_k[None, :, None, None]
-        best_supply = (power + price).argmin(axis=1)
-        best_power = np.take_along_axis(power, best_supply[:, None], axis=1)[:, 0]
+            allowed[..., TANK_FLOWS_M3_PER_H != 0] = False
+        if not self.choose_inlet:
+            allowed[:, INLET_SETPOINTS_C != settings.SERVER_INLET_SETPOINT_C] = False
+        power = np.where(allowed, power, NOT_ALLOWED_KW)
+
+        # What the plan makes as small as possible.
+        cost = power
+        if self.goal == "total":
+            # More server power also means more UPS and transformer losses.
+            cost = power + server_extra + other_loads_kw(server_extra)
+
+        # The best temperatures do not depend on the other periods. Many are
+        # almost equally good, so a small price keeps the plan near the present
+        # ones. Water and server inlet temperature are chosen together: "pair" is
+        # one number for both.
+        change_k = (np.abs(INLET_SETPOINTS_C - inlet_before_c)[:, None]
+                    + np.abs(SUPPLY_TEMPS_C - supply_before_c))
+        price = settings.SETPOINT_CHANGE_COST_KW_PER_K * change_k[None, :, :, None, None]
+        pairs = (len(PERIODS_H), change_k.size, len(MODES), len(TANK_FLOWS_M3_PER_H))
+        best_pair = (cost + price).reshape(pairs).argmin(axis=1)
+        best_power = np.take_along_axis(power.reshape(pairs), best_pair[:, None], axis=1)[:, 0]
+        best_cost = np.take_along_axis(cost.reshape(pairs), best_pair[:, None], axis=1)[:, 0]
+        best_inlet, best_supply = np.unravel_index(best_pair, change_k.shape)
 
         m = self.model
-        for (t, k, f), value in np.ndenumerate(best_power):
+        for (t, k, f), value in np.ndenumerate(best_cost):
             m.power_kw[t, k, f] = value
         m.tank_start_m3 = tank.cold_m3
         m.chillers_before = chillers_before
@@ -160,12 +203,12 @@ class Planner:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self.solver.solve(m)
-        return self._read_plan(best_supply, best_power)
+        return self._read_plan(best_inlet, best_supply, best_power)
 
-    def _read_plan(self, best_supply, best_power):
+    def _read_plan(self, best_inlet, best_supply, best_power):
         m = self.model
         n = len(PERIODS_H)
-        plan = Plan(*[np.zeros(n) for _ in range(6)])
+        plan = Plan(*[np.zeros(n) for _ in range(7)])
         for t in range(n):
             # Later periods may mix modes. The main mode is shown, the other
             # values are the mean over the mix.
@@ -176,6 +219,7 @@ class Planner:
             weights /= weights.sum()
             plan.tank_flow[t] = (weights @ TANK_FLOWS_M3_PER_H).sum()
             plan.supply_c[t] = (weights * SUPPLY_TEMPS_C[best_supply[t]]).sum()
+            plan.inlet_setpoint_c[t] = (weights * INLET_SETPOINTS_C[best_inlet[t]]).sum()
             plan.power_kw[t] = (weights * best_power[t]).sum()
             plan.tank_m3[t] = m.tank_m3[t].value
         return plan
