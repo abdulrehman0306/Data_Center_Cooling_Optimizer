@@ -16,14 +16,15 @@ import settings
 from plant.plant import plant_step
 
 
-def run_simple_rule(inputs, chw_supply_c):
+def run_simple_rule(inputs, chw_supply_c, fan_sensitivity=0.0):
     """Simulate the rule. Returns one row per time step, as run_baseline does."""
     rows = []
     for now in inputs.itertuples():
         choices = []
         for free_cooling in (True, False):
             for chillers in ((0, 1, 2) if free_cooling else (1, 2)):
-                result = plant_step(now.it_load_kw, now.wet_bulb_c, chw_supply_c, chillers, free_cooling)
+                result = plant_step(now.it_load_kw, now.wet_bulb_c, chw_supply_c, chillers, free_cooling,
+                                    fan_sensitivity=fan_sensitivity)
                 enough = (result["missing_cooling_kw"] <= 0.5
                           and result["server_inlet_c"] <= settings.PLAN_INLET_LIMIT_C
                           and result["chiller_cooling_kw"] <= chillers * settings.CHILLER_RATED_KW)

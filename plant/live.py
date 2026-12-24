@@ -10,6 +10,7 @@ from plant.chiller import chiller_capacity_kw, chiller_power_kw
 from plant.hall import coil_cooling_kw, hall_heat_kw, hall_step, server_inlet_c
 from plant.plant import hx_heat_per_degree
 from plant.pumps import heat_flow_kw_per_k, pump_power_kw
+from plant.servers import server_fan_extra_kw
 from plant.tank import Tank, possible_flow_m3_per_h, tank_step
 from plant.tower import TOWER_UA_KW_PER_K, fan_power_kw, tower_heat_kw
 from plc_link.plant_types import PlantInputs
@@ -23,6 +24,8 @@ class LivePlant:
 
     def __init__(self, it_load_kw=1000.0, wet_bulb_c=10.0):
         self.it_load_kw = it_load_kw
+        self.fan_sensitivity = 0.0      # extra server power in warm air, see servers.py
+        self.server_fan_extra_kw = 0.0
         self.wet_bulb_c = wet_bulb_c
 
         self.return_air_c = 33.0
@@ -162,8 +165,9 @@ class LivePlant:
 
     def _warm_hall(self, step_s):
         """The air follows the water with a delay, because the coils store heat."""
+        self.server_fan_extra_kw = server_fan_extra_kw(self.it_load_kw, self.server_inlet_c, self.fan_sensitivity)
         # The hall uses the old value here, so that no heat gets lost in a step.
-        self.return_air_c = hall_step(self.return_air_c, self.it_load_kw, self.air_cooling_kw, step_s)
+        self.return_air_c = hall_step(self.return_air_c, self.it_power_kw(), self.air_cooling_kw, step_s)
         share = step_s / settings.HALL_COIL_DELAY_S
         self.air_cooling_kw += share * (self.cooling_load_kw - self.air_cooling_kw)
         self.server_inlet_c = server_inlet_c(self.return_air_c, self.air_cooling_kw)
@@ -212,9 +216,13 @@ class LivePlant:
             + self.tank.heat_content_kwh()
         )
 
+    def it_power_kw(self):
+        """Power of the servers, with the extra power of their fans."""
+        return self.it_load_kw + self.server_fan_extra_kw
+
     def heat_in_kw(self):
         """Heat that enters: servers, hall fans and chiller motors."""
-        return hall_heat_kw(self.it_load_kw) + self.chiller_power_kw
+        return hall_heat_kw(self.it_power_kw()) + self.chiller_power_kw
 
     def cooling_power_kw(self, commands):
         """Electric power of the cooling at this moment, same parts as in plant.py."""

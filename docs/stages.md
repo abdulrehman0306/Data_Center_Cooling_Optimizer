@@ -1,6 +1,6 @@
 # Notes of each stage
 
-The project was built in eight stages, plus a last one for the automatic tests, Docker and the README. This file has the details: methods, assumptions, checks and what went wrong. The short version is in the [README](../README.md).
+The project was built in eight stages, plus a ninth one for the automatic tests, Docker and the README. From stage 10 on it is extended from low cooling energy to low total energy. This file has the details: methods, assumptions, checks and what went wrong. The short version is in the [README](../README.md).
 
 ## Stage 1: first PLC program and Python link
 
@@ -454,3 +454,61 @@ The server can only be reached from the same computer and refuses connections fr
 2. `python -m dashboard.server`, or `python -m dashboard.server --copy` if TwinCAT is not installed
 3. Open `http://localhost:8060`
 4. `pytest tests/test_dashboard.py`
+
+## Stage 10: total energy with the servers' own fans
+
+The PUE divides the energy of the whole site by the energy of the servers. The fans inside the servers belong to the servers. When warm air makes them turn faster, the energy of the servers grows, and the PUE can fall while the site needs more energy. So from this stage on two numbers are reported: the PUE and the total energy.
+
+### Model
+
+- `plant/servers.py`: extra server power = IT load x sensitivity x degrees above 24 °C. Nothing is added at 24 °C or below.
+- Three cases: 0.35, 0.425 and 0.5 % per °C.
+- The extra power becomes heat in the hall, so the plant has to cool it too. It also makes the server inlet a little warmer when the hall coils are at their limit. `plant/plant.py` repeats the calculation until power, heat and temperature fit together.
+- The other loads (UPS, transformers, lighting) are 8 % of the IT power, including the extra power.
+- Total energy = cooling + IT power with the extra power + other loads.
+- The controls are the same as in stage 6 and do not know about the extra power. The default is no extra power, so the results of the earlier stages can still be made again.
+
+### Sources, and where they differ
+
+- Vlad C. Coroamă, [Temperature Optimisation in Data Centres](https://arxiv.org/abs/2509.26163), report for the Swiss Federal Office of Energy, 2025. The range of 0.35 to 0.5 % per °C is from this report. It was measured for whole server rooms, not for the fans alone. It was about the same everywhere between 23 and 29 °C, so the report does not show a starting point at 24 °C. The average was 0.57 % per °C in the first data center and 0.34 % in the second. For one of them the power of the whole building was measured too, and it showed no clear trend.
+- [Data Center Operating Temperature: The Sweet Spot](https://i.dell.com/sites/content/business/solutions/whitepapers/en/Documents/data-center-operating-temperature-white-paper.pdf), white paper, 2011. Here the server fans reach their lowest speed at about 24 °C. This is the source of the threshold. In its test the lowest total energy was between 24 and 27 °C. The paper is from 2011, so newer servers can behave differently.
+- [How to Balance Ambient Data Center Setpoints with IT Equipment Energy Use](https://www.energystar.gov/products/ask-the-experts/how-balance-ambient-data-center-setpoints-it-equipment-energy-use), ENERGY STAR, 2024. It says that a better PUE can come with a higher total energy. Its warning is about going above the recommended range, and this plant stays below 27 °C.
+
+The model puts the threshold of one source and the slope of another together. Below 24 °C it can miss a small effect.
+
+### Results
+
+The tables are in the [README](../README.md#total-energy-not-only-pue), all numbers in `results/stage10/total_energy.csv`.
+
+| Middle case | Mean server inlet | Highest | Hours above 25.1 °C |
+|---|---|---|---|
+| Baseline, fixed 10 °C | 24.95 °C | 25.0 °C | 0 |
+| Baseline, fixed 12 °C | 25.00 °C | 25.0 °C | 0 |
+| Simple rule, 12 °C | 25.00 °C | 25.0 °C | 0 |
+| Optimizer | 25.00 °C | 25.9 °C | 132.5 |
+
+![Hours at each server inlet temperature](../results/stage10/server_inlet_hours.png)
+
+- The extra server power is 0.26 to 0.41 % of the total energy, depending on control and case.
+- Between 99.2 and 99.4 % of the optimizer's cooling saving stays as saving of total energy.
+- The expected result was a larger loss, because an optimizer for cooling energy could gain by running the hall warmer. This is not what happens here. The hall fans hold 25 °C, and the inlet is warmer only when the water is too warm for that. The optimizer uses this in few hours.
+- All controls run 1 °C above the point where the extra power starts. The fixed 25 °C is therefore the setting to look at next, not the water temperature alone.
+
+### Checks
+
+- `tests/test_server_fans.py`: no extra power at or below 24 °C, a straight line above, all electrical power that becomes heat in the hall is removed by the water, and the parts add up to the total energy.
+- Without extra power, the baseline and the simple rule give the same yearly numbers as in stage 6.
+- Every optimizer year has all 8760 hours, no missing cooling, and a server inlet below 27 °C.
+
+### Limits
+
+- The extra power is a published range used for an assumed hall. Nothing was measured here.
+- The total power of the server fans is not known. The results show only the additional power above 24 °C.
+- Faster server fans also move more air, which changes how much hot air flows back. The air flow in the model stays the same.
+- Scenarios, dashboard and the table of changed assumptions are still without the extra power.
+
+### How to run it
+
+1. `python -m control.optimizer_run` calculates the optimizer years. This takes long, finished months are kept.
+2. `python stage10_report.py`
+3. `pytest tests/test_server_fans.py`

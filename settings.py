@@ -73,6 +73,11 @@ UPS_LOSS_SHARE = 0.05
 OTHER_LOSS_SHARE = 0.02           # transformers and distribution
 LIGHTING_SHARE = 0.01
 
+# Extra server power in warm air (Stage 10), see plant/servers.py. Share of the
+# IT load per degree above the threshold. Published range, not measured here.
+SERVER_FAN_THRESHOLD_C = 24.0
+SERVER_FAN_SENSITIVITY_PER_K = {"low": 0.0035, "middle": 0.00425, "high": 0.0050}
+
 # ---------------------------------------------------------------------------
 # Baseline control (Stage 4). ASSUMPTION: typical fixed rules, see README.
 # ---------------------------------------------------------------------------

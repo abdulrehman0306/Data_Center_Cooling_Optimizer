@@ -28,7 +28,8 @@ def year_inputs(step_h=settings.TIME_STEP_H):
     return inputs
 
 
-def run_baseline(inputs, chw_supply_c=settings.BASELINE_CHW_SUPPLY_C, step_h=settings.TIME_STEP_H):
+def run_baseline(inputs, chw_supply_c=settings.BASELINE_CHW_SUPPLY_C, step_h=settings.TIME_STEP_H,
+                 fan_sensitivity=0.0):
     """Simulate the baseline. Returns one row per time step and the free cooling limits."""
     limits_c = free_cooling_limits_c(chw_supply_c, inputs["it_load_kw"].max())
     state = BaselineState()
@@ -36,7 +37,8 @@ def run_baseline(inputs, chw_supply_c=settings.BASELINE_CHW_SUPPLY_C, step_h=set
     for row in inputs.itertuples():
         state = baseline_step(state, row.temp_c, row.it_load_kw, limits_c, step_h)
         result = plant_step(row.it_load_kw, row.wet_bulb_c, chw_supply_c,
-                            state.chillers_on, state.free_cooling_on)
+                            state.chillers_on, state.free_cooling_on,
+                            fan_sensitivity=fan_sensitivity)
         result["chillers_on"] = state.chillers_on
         result["free_cooling_on"] = state.free_cooling_on
         rows.append(result)
@@ -44,15 +46,24 @@ def run_baseline(inputs, chw_supply_c=settings.BASELINE_CHW_SUPPLY_C, step_h=set
 
 
 def summary(year, step_h=settings.TIME_STEP_H):
-    """Yearly key numbers. Energies in MWh."""
+    """Yearly key numbers. Energies in MWh.
+
+    it_mwh is what the meter of the servers shows. It includes the extra power of
+    the server fans, server_fan_extra_mwh. Results of Stages 3 to 9 have none.
+    """
     to_mwh = step_h / 1000.0
-    it_mwh = year["it_load_kw"].sum() * to_mwh
+    it_power_kw = year["it_load_kw"]
+    if "server_fan_extra_kw" in year:
+        it_power_kw = it_power_kw + year["server_fan_extra_kw"]
+    it_mwh = it_power_kw.sum() * to_mwh
     cooling_mwh = year["cooling_power_kw"].sum() * to_mwh
-    other_mwh = other_loads_kw(year["it_load_kw"]).sum() * to_mwh
+    other_mwh = other_loads_kw(it_power_kw).sum() * to_mwh
     numbers = {"it_mwh": it_mwh, "cooling_mwh": cooling_mwh, "other_mwh": other_mwh}
     for column in POWER_COLUMNS:
         numbers[column.replace("_power_kw", "_mwh")] = year[column].sum() * to_mwh
-    numbers["yearly_pue"] = (it_mwh + cooling_mwh + other_mwh) / it_mwh
+    numbers["server_fan_extra_mwh"] = it_mwh - year["it_load_kw"].sum() * to_mwh
+    numbers["total_mwh"] = it_mwh + cooling_mwh + other_mwh
+    numbers["yearly_pue"] = numbers["total_mwh"] / it_mwh
     numbers["free_cooling_hours"] = year["free_cooling_on"].sum() * step_h
     numbers["highest_server_inlet_c"] = year["server_inlet_c"].max()
     numbers["largest_missing_cooling_kw"] = year["missing_cooling_kw"].max()

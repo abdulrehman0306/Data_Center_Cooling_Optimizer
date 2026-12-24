@@ -15,6 +15,7 @@ A chiller trips on a hot afternoon and the PLC starts the next one. Recorded wit
 | Cooling energy for one year | **1271 MWh** instead of 1864 MWh with fixed setpoints (31.8 % less) |
 | Part that comes from planning ahead | **4.2 %** less than a simple rule that also uses free cooling well |
 | Yearly PUE | **1.227** instead of 1.296 |
+| Total energy of the site, with extra server power in warm air | **5.2 %** less, see [below](#total-energy-not-only-pue) |
 | Hours without any chiller | **3249** instead of 354.5 |
 | Chiller trip on a hot afternoon | next chiller runs after **26 s**, server inlet at most **25.1 °C** (limit 27 °C) |
 
@@ -75,6 +76,8 @@ Measured or published:
 - Chiller curves: EnergyPlus data set [Chillers.idf](https://github.com/NREL/EnergyPlus/blob/develop/datasets/Chillers.idf), entry "ElectricEIRChiller McQuay WSC 816kW/6.74COP/Vanes" (CoolTools project, curves from data collected 1991 to 2001). Formulas: EnergyPlus Engineering Reference, [Chillers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/chillers.html).
 - Cooling tower: Merkel's theory as described in the EnergyPlus Engineering Reference, [Cooling Towers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/cooling-towers-and-evaporative-fluid-coolers.html). Influence of water and air flow: Braun, Klein, Mitchell, [Effectiveness Models for Cooling Towers and Cooling Coils](https://www.osti.gov/biblio/5770692), ASHRAE Transactions, 1989, with the typical exponent -0.6.
 - Server inlet limit: ASHRAE TC 9.9, Thermal Guidelines for Data Processing Environments, fifth edition, 2021 (recommended 18 to 27 °C for classes A1 to A4).
+- Extra server power in warm air: 0.35 to 0.5 % of the IT power per °C, from Vlad C. Coroamă, [Temperature Optimisation in Data Centres](https://arxiv.org/abs/2509.26163), report for the Swiss Federal Office of Energy, 2025. The starting point of 24 °C is from [Data Center Operating Temperature: The Sweet Spot](https://i.dell.com/sites/content/business/solutions/whitepapers/en/Documents/data-center-operating-temperature-white-paper.pdf), white paper, 2011. This is a published range used for an assumed hall, not a measurement of this hall. The two sources do not fit together in every point, see [notes of stage 10](docs/stages.md#stage-10-total-energy-with-the-servers-own-fans).
+- Why a low PUE can mislead: [How to Balance Ambient Data Center Setpoints with IT Equipment Energy Use](https://www.energystar.gov/products/ask-the-experts/how-balance-ambient-data-center-setpoints-it-equipment-energy-use), ENERGY STAR, 2024.
 - PUE: [ISO/IEC 30134-2](https://www.iso.org/standard/30134-2).
 - PUE limits: [EnEfG § 11](https://www.gesetze-im-internet.de/enefg/__11.html), and for the amendment Bundesrat documents [733/26](https://dserver.bundestag.de/brd/2026/0733-26.pdf) and [733/26 (Beschluss)](https://dserver.bundestag.de/brd/2026/0733-26B.pdf).
 
@@ -117,6 +120,33 @@ Same weather (2025), IT load, plant and server inlet limit for all.
 Most of the saving comes from using free cooling together with a chiller, and a simple rule can do that too. Planning ahead and the tank add 4.2 %. For a real site this would be the first thing to know: a better fixed rule brings most of the saving, the optimizer brings the rest.
 
 ![Three days in April](results/stage6/three_days_in_april.png)
+
+### Total energy, not only PUE
+
+Servers turn their own fans faster in warm air. This power counts as IT power. So a warmer hall can lower the PUE while the site needs more energy in total. For this reason the year was calculated again with extra server power above 24 °C, and the total energy is given next to the PUE. Total energy is cooling, servers and other loads together.
+
+Middle case, 0.425 % more IT power per °C above 24 °C:
+
+| | Cooling | Extra server power | Total energy | Total saved | PUE |
+|---|---|---|---|---|---|
+| Baseline, fixed 10 °C | 1867 MWh | 35.0 MWh | 11231 MWh | | 1.295 |
+| Baseline, fixed 12 °C | 1781 MWh | 36.7 MWh | 11147 MWh | 85 MWh (0.8 %) | 1.285 |
+| Simple rule, 12 °C | 1334 MWh | 36.7 MWh | 10700 MWh | 532 MWh (4.7 %) | 1.234 |
+| Optimizer, forecast with error | 1277 MWh | 36.9 MWh | 10643 MWh | 588 MWh (5.2 %) | 1.227 |
+
+What is left of the 592 MWh that the optimizer saves without this effect:
+
+| Extra IT power per °C above 24 °C | Cooling saved | Total saved | Part of the 592 MWh |
+|---|---|---|---|
+| 0.35 % (low) | 591 MWh (31.6 %) | 589 MWh (5.2 %) | 99.4 % |
+| 0.425 % (middle) | 590 MWh (31.6 %) | 588 MWh (5.2 %) | 99.3 % |
+| 0.5 % (high) | 590 MWh (31.6 %) | 588 MWh (5.2 %) | 99.2 % |
+
+![Total energy of the site](results/stage10/total_energy.png)
+
+Almost the whole saving stays. The reason is that the optimizer does not run the hall much warmer: the server inlet is 25.0 °C on average, and 24.9 °C with the baseline. All controls use the same 25 °C setpoint of the hall, so all of them pay nearly the same for the server fans. The saving comes from using free cooling more often.
+
+The percentage is smaller because it now refers to the whole site, and the servers use most of the energy. The optimizer needs 0.5 % less total energy than the simple rule. It still plans only for cooling energy and does not know about the server fans.
 
 ### How much do the assumptions matter?
 
@@ -169,12 +199,13 @@ All five scenarios ran with TwinCAT. No limit was broken.
 - The server hall has one mixed air temperature, no hot spots.
 - Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller. In the optimizer year the water was below 16 °C in 29 of these hours, and below 18.3 °C in 2071. A mixing valve that keeps 18.3 °C would cost little (table above). Without such a valve the effect would be larger, and this was not calculated.
 - The chiller curves are used outside their published range when the chilled water is warmer than 12.8 °C.
-- Fans in real servers turn faster when the inlet air is warmer. This is not included, and the optimizer goes up to 25.9 °C where the baseline stays at 25.0 °C.
+- The extra power of the servers in warm air is a published range, not a measurement of this hall. The model does not include that faster server fans also move more air. The tables of assumptions, the scenarios and the dashboard are still without this extra power.
 - Sensors never fail, and only one fault at a time was tested. The tower fan has no standby.
 - Water use of the cooling tower is not calculated.
 
 ## Next steps
 
+- Let the optimizer plan for the total energy, with the server fans.
 - Test the same settings with a second weather year.
 - Add the minimum condenser water temperature of a real chiller.
 - Detect broken sensors in the PLC.

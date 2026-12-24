@@ -15,7 +15,7 @@ from control.year_run import year_inputs
 from live.events import EventLog
 from optimizer.forecast import Forecast
 from optimizer.planner import Planner
-from plant.plant import pue
+from plant.plant import other_loads_kw, pue
 
 PLAN_EVERY_S = settings.TIME_STEP_H * 3600
 FOLLOWS_OPTIMIZER = 2       # nMode of the PLC
@@ -115,7 +115,9 @@ class LiveSystem:
             "tank_cold_m3": plant.tank.cold_m3,
             "tank_flow_m3_per_h": plant.tank_flow,
             "cooling_power_kw": power_kw,
-            "pue": pue(plant.it_load_kw, power_kw),
+            "server_fan_extra_kw": plant.server_fan_extra_kw,
+            "total_power_kw": plant.it_power_kw() + power_kw + other_loads_kw(plant.it_power_kw()),
+            "pue": pue(plant.it_power_kw(), power_kw),
             "control_mode": status.nMode,
         }
 

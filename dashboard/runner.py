@@ -204,7 +204,7 @@ class Runner(threading.Thread):
             "speed": self.pace.speed,
             "real_speed": round(self.real_speed),
             "top": {
-                "pue": round(pue(plant.it_load_kw, power_kw), 3),
+                "pue": round(pue(plant.it_power_kw(), power_kw), 3),
                 "cooling_power_kw": round(power_kw),
                 "air_temp_c": round(system.air_temp_c, 1),
                 "wet_bulb_c": round(plant.wet_bulb_c, 1),

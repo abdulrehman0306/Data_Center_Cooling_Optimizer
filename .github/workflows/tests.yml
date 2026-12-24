@@ -17,7 +17,7 @@ jobs:
         include:
           - part: plant, control and dashboard
             files: >-
-              tests/test_inputs.py tests/test_plant.py tests/test_baseline.py
+              tests/test_inputs.py tests/test_plant.py tests/test_server_fans.py tests/test_baseline.py
               tests/test_plant_control.py tests/test_plc_against_copy.py
               tests/test_pump_twincat.py tests/test_live_plant.py tests/test_dashboard.py
           - part: optimizer and live system

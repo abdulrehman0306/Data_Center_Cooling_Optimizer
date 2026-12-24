@@ -9,6 +9,7 @@ from plant.chiller import chiller_capacity_kw, chiller_power_kw
 from plant.hall import hall_heat_kw, needed_flow_m3_per_h, steady_inlet_c
 from plant.heat_exchange import effectiveness
 from plant.pumps import heat_flow_kw_per_k, pump_power_kw
+from plant.servers import server_fan_extra_kw
 from plant.tower import (
     TOWER_UA_KW_PER_K,
     bisect,
@@ -70,19 +71,9 @@ def tower_loop(cooling_kw, chw_supply_c, chw_return_c, chw_flow, cw_flow, chille
     return result
 
 
-def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_on,
-               tower_setpoint_c=settings.TOWER_WATER_SETPOINT_C, tank_flow_m3_per_h=0.0, tank=None):
-    """Calculate one steady state of the plant.
-
-    Inputs: IT load in kW, wet-bulb and chilled water supply temperature in C,
-    number of running chillers, free cooling on or off, tank flow in m3/h
-    (positive = charging). Returns a dictionary, powers in kW.
-    """
-    heat_kw = hall_heat_kw(it_load_kw)
-
+def hall_water(heat_kw, chw_supply_c, discharge, tank):
+    """Water temperature and flow in m3/h that the hall gets to remove its heat."""
     # When the tank discharges, its cold water mixes into the supply.
-    discharge = max(-tank_flow_m3_per_h, 0.0)
-    charge = max(tank_flow_m3_per_h, 0.0)
     hall_supply_c = chw_supply_c
     hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c)
     if discharge > 0:
@@ -92,6 +83,34 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
             hall_flow = needed_flow_m3_per_h(heat_kw, hall_supply_c)
         if discharge > hall_flow:
             raise ValueError("The tank discharges more water than the hall takes")
+    return hall_supply_c, hall_flow
+
+
+def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_on,
+               tower_setpoint_c=settings.TOWER_WATER_SETPOINT_C, tank_flow_m3_per_h=0.0, tank=None,
+               fan_sensitivity=0.0):
+    """Calculate one steady state of the plant.
+
+    Inputs: IT load in kW, wet-bulb and chilled water supply temperature in C,
+    number of running chillers, free cooling on or off, tank flow in m3/h
+    (positive = charging). fan_sensitivity is the extra server power per degree
+    above 24 C as a share of the IT load, 0 = servers without this effect, as in
+    the results of Stages 3 to 9. Returns a dictionary, powers in kW.
+    """
+    discharge = max(-tank_flow_m3_per_h, 0.0)
+    charge = max(tank_flow_m3_per_h, 0.0)
+
+    # Warm air makes the servers use more power, and this power is again heat
+    # that warms the air. A few rounds are enough until both fit together.
+    fan_extra_kw = 0.0
+    for _ in range(50):
+        heat_kw = hall_heat_kw(it_load_kw + fan_extra_kw)
+        hall_supply_c, hall_flow = hall_water(heat_kw, chw_supply_c, discharge, tank)
+        inlet_c = steady_inlet_c(heat_kw, hall_supply_c, hall_flow)
+        new_extra_kw = server_fan_extra_kw(it_load_kw, inlet_c, fan_sensitivity)
+        if abs(new_extra_kw - fan_extra_kw) < 0.0001:
+            break
+        fan_extra_kw = new_extra_kw
 
     hall_return_c = hall_supply_c + heat_kw / heat_flow_kw_per_k(hall_flow)
 
@@ -145,13 +164,24 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
     result["hall_supply_c"] = hall_supply_c
     result["hall_return_c"] = hall_return_c
     result["plant_return_c"] = plant_return_c
-    result["server_inlet_c"] = steady_inlet_c(heat_kw, hall_supply_c, hall_flow)
-    result["pue"] = pue(it_load_kw, result["cooling_power_kw"])
+    result["server_inlet_c"] = inlet_c
+    result["server_fan_extra_kw"] = fan_extra_kw
+    add_site_power(result, it_load_kw + fan_extra_kw)
     return result
 
 
+def add_site_power(result, it_power_kw):
+    """Add the two numbers for the whole site: total power and PUE.
+
+    it_power_kw is what the meter of the servers shows, with their fans.
+    """
+    result["it_power_kw"] = it_power_kw
+    result["total_power_kw"] = it_power_kw + result["cooling_power_kw"] + other_loads_kw(it_power_kw)
+    result["pue"] = pue(it_power_kw, result["cooling_power_kw"])
+
+
 def other_loads_kw(it_load_kw):
-    """UPS losses, distribution losses and lighting. ASSUMED shares of the IT load."""
+    """UPS losses, distribution losses and lighting. ASSUMED shares of the IT power."""
     share = settings.UPS_LOSS_SHARE + settings.OTHER_LOSS_SHARE + settings.LIGHTING_SHARE
     return it_load_kw * share
 
