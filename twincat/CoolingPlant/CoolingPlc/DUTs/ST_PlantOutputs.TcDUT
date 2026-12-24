@@ -9,6 +9,8 @@ STRUCT
     fTankFlowM3h        : LREAL;
     fChwPumpSpeed       : LREAL;    // percent
     fFanSpeed           : LREAL;    // percent
+    fMixingValve        : LREAL;    // percent, 0 = all water comes from the tower side
+    fInletSetpointC     : LREAL;    // server inlet setpoint in use
     bChillerRun         : ARRAY[1..3] OF BOOL;
     bChillerValve       : ARRAY[1..3] OF BOOL;
     bChwPumpRun         : ARRAY[1..3] OF BOOL;

@@ -11,6 +11,7 @@ STRUCT
     fServerInletC       : LREAL;    // air at the server inlets
     fCoolingLoadKw      : LREAL;    // from flow and temperature difference
     fTankColdPercent    : LREAL;    // cold water in the storage tank
+    fCondenserInC       : LREAL;    // water to the condensers, behind the mixing valve
     // Healthy = FALSE is a fault, so a broken wire also counts as a fault.
     bChillerHealthy     : ARRAY[1..3] OF BOOL;
     bChillerFeedback    : ARRAY[1..3] OF BOOL;

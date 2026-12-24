@@ -576,3 +576,75 @@ At 6 °C the jump between 25 and 26 °C is the chiller: with 26 °C it can stay 
 1. `python -m control.optimizer_run` calculates the optimizer years. This takes long, finished months are kept.
 2. `python stage11_report.py`
 3. `pytest tests/test_total_energy_goal.py`
+
+## Stage 12: minimum condenser water temperature and inlet setpoint
+
+### Why a minimum
+
+In a chiller the pressure in the condenser pushes the refrigerant back to the evaporator. The pressure depends on the temperature of the condenser water. With too cold water there is not enough pressure, and the chiller can stop or be damaged. When the chillers run alone, the tower holds 20 °C and there is no problem. With free cooling the tower fan runs at full speed to make cold water, and a chiller that helps at the same time gets this water too.
+
+### The value of 18.3 °C
+
+- The EnergyPlus data set of the chiller has no minimum for operation. The 12.78 °C in it is only the lower end of the curves.
+- The installation and operation manual of the same chiller type, [Centrifugal Water Chillers, IOM 1274-3](https://www.manualslib.com/manual/3171444/Daikin-Wsc.html?page=53), describes a tower bypass valve that keeps a minimum condenser water temperature. The default target is 65 °F (18.3 °C).
+- [Optimizing Centrifugal Chiller Systems](https://www.achrnews.com/articles/158905-optimizing-centrifugal-chiller-systems) says that a chiller which needs 65 °F or warmer should have a bypass valve.
+
+So 18.3 °C is a default setting, used here as the minimum. No source gave a time for how long the water may be colder. The times below are assumptions.
+
+### Plant model
+
+- The order of the water is now: tower, free cooling heat exchanger, mixing valve, condenser pumps, chillers, tower.
+- The valve sends a part of the warm water from the condensers directly back to the pumps. Only the rest flows over the tower and the heat exchanger. This is why the valve costs free cooling.
+- The valve has no pump of its own. This is an assumption. With an extra pump the tower would keep its full flow and the cost would be lower, but the pump needs power too.
+- The live model has a separate water volume of 2 m³ around the condensers, and the valve needs 60 s from closed to open. Both are assumptions.
+- `CONDENSER_SETPOINT_C = None` in `settings.py` gives the plant without the valve. With it, a part of the stored stage 11 year was calculated again with the same result.
+
+### PLC
+
+- A PI controller (gain 10 % per K, integral time 30 s) holds 18.8 °C. This is 0.5 K above the minimum, so that small swings do not go below it. The valve works only while a chiller and a condenser pump run.
+- Below 18.3 °C for 300 s with a chiller on: alarm 16, and free cooling is stopped until the operator resets. The tower fan goes to its lowest speed until the water is warm enough.
+- Below 18.3 °C for 900 s: trip of the chiller, cause 6.
+- When all chillers have tripped, free cooling is always allowed, also without the optimizer.
+- The server inlet setpoint now comes from the optimizer. The PLC allows 24 to 26 °C, changes it by at most 0.2 K per minute, and goes back to 25 °C when the optimizer is lost. A value that is not a number is refused.
+
+![Mixing valve on the PLC](../results/stage12/mixing_valve.png)
+
+Both runs are on TwinCAT, at 7 °C wet-bulb temperature. The water falls quickly when free cooling stops, because the heat exchanger no longer warms it.
+
+### What went wrong
+
+- The first PI values (5 % per K, 120 s) were too slow. The chiller tripped before the valve had opened far enough.
+- In the first version there was only the alarm and the trip. With a stuck valve all three chillers tripped one after the other, because each new one got the same cold water. At 10 °C wet-bulb temperature the servers then got 28.7 °C. So the PLC now stops free cooling first.
+- Stopping free cooling alone was also wrong. In hard frost all chillers still tripped, free cooling was locked, and the hall had no cooling at all. So free cooling comes back when no chiller is left.
+- With 600 s until the trip the water was often not warm in time. With 900 s no chiller trips above about 3 °C wet-bulb temperature. Below that, one or two trip and the standby takes over. The highest server inlet in these tests was 25.7 °C.
+
+### Results of the year
+
+The table is in the [README](../README.md#what-does-the-condenser-water-minimum-cost), all numbers are in `results/stage12/yearly_results.csv`.
+
+- The simple rule pays most, 22.8 MWh. The optimizer pays 1.9 to 6.6 MWh of cooling energy.
+- With a fixed inlet of 25 °C the optimizer runs 95 hours more without a chiller than before.
+- The solver stops within 0.2 % of the best plan, about 2.5 MWh for a year. The cost with a free inlet temperature (1.9 and 2.6 MWh) is not larger than this.
+- The simple estimate in the table of changed assumptions gave 8 MWh for the simple rule. It did not include the lost free cooling.
+- Planning for total energy still needs less total energy than planning for the lowest PUE: 7.9 MWh, before 7.4 MWh.
+- Only the middle case of the server fans was calculated again.
+
+### Checks
+
+- `tests/test_plant.py`, `tests/test_live_plant.py`: mixing by hand, energy balance with the valve, no change when the water is warm, and the live plant settles at the values of the year model.
+- `tests/test_plant_control.py`: on TwinCAT and on the copy. The valve opens and holds the temperature, alarm after 300 s, trip after 900 s, stuck valve at -12 to 10 °C, all chillers lost, limits and ramp of the inlet setpoint.
+- `tests/test_plc_against_copy.py`: the random events now include a stuck valve, a wrong sensor and changing inlet setpoints. TwinCAT and the copy give the same outputs.
+- `tests/test_live_system.py`: the optimizer sets the server inlet to 24 °C on a cold night, on TwinCAT and on the copy.
+- The five scenarios of stage 7 were run again on TwinCAT. Times changed by 2 s, temperatures by at most 0.02 °C.
+
+### Limits
+
+- A wrong condenser water sensor is not noticed. In a test with a sensor that always showed 18.2 °C, all chillers tripped and the hall reached 38.5 °C before free cooling could take over.
+- The year model is in steady state. The minutes after a chiller start with cold water are not in the year numbers.
+- The four live days of stage 6, the pictures of the dashboard and the table of changed assumptions are still without the valve.
+
+### How to run it
+
+1. `python -m control.optimizer_run forecast_error server_fans_middle lowest_cooling_middle lowest_total_middle` calculates the optimizer years with the valve. The years without it must exist in `data/optimizer_runs`. To make them, set `CONDENSER_SETPOINT_C = None` in `settings.py` and run the same command.
+2. `python stage12_report.py` for the year
+3. `python stage12_report.py --plc` for the valve on TwinCAT

@@ -59,6 +59,17 @@ TOWER_FAN_POWER_KW = 22.0
 TOWER_FAN_MIN_SPEED = 0.20
 TOWER_WATER_SETPOINT_C = 20.0     # when only the chillers run
 
+# Mixing valve for the condenser water (Stage 12). Too cold water in the condenser
+# can stop the refrigerant flow of a chiller. The valve sends warm water from the
+# condenser outlet back to its inlet. 18.3 C (65 F) is the usual target of such a
+# valve in the manual of this chiller type, see docs/stages.md. The control holds
+# 0.5 K more, so that small swings stay above the minimum.
+# CONDENSER_SETPOINT_C = None is a plant without the valve, as in Stages 3 to 11.
+CONDENSER_MIN_C = 18.3
+CONDENSER_SETPOINT_C = 18.8
+# ASSUMPTION: a small part of the water always goes to the tower.
+MIXING_VALVE_MAX_SHARE = 0.95
+
 # Heat exchanger for free cooling: 1100 kW, 16/10 C on one side, 8 C on the other
 HX_UA_KW_PER_K = 344.0
 
@@ -97,6 +108,8 @@ MIN_MODE_TIME_H = 1.0               # shortest time between two changes
 
 CHW_LOOP_VOLUME_M3 = 10.0
 TOWER_BASIN_VOLUME_M3 = 15.0
+CONDENSER_LOOP_VOLUME_M3 = 2.0      # water in the condensers and the mixing pipe
+MIXING_VALVE_TRAVEL_S = 60.0        # from closed to fully open
 VALVE_OPEN_S = 10.0                 # until a chiller valve lets water through
 CHILLER_START_S = 10.0              # until the chiller reports that it runs
 CHILLER_RAMP_S = 120.0              # to change the load by the full capacity

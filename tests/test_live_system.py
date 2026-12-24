@@ -81,6 +81,36 @@ def test_heatwave_day_keeps_the_limits_without_help_from_the_plc(planner):
     assert not messages["message"].str.contains("too weak").any()
 
 
+def run_cold_night_for_total_energy(control):
+    """The optimizer also chooses the server inlet temperature."""
+    planner = Planner(goal="total", choose_inlet=True, fan_sensitivity=0.00425)
+    system = LiveSystem(control, "2025-01-13 20:00", planner)
+    system.loop.plant.fan_sensitivity = 0.00425
+    for _ in range(3 * 720):
+        system.step(5.0)
+    return system.values()
+
+
+def check_cold_night_for_total_energy(values):
+    # In the cold there is enough free cooling, so 24 C saves server fan power.
+    assert values["inlet_setpoint_c"] == pytest.approx(24.0)
+    assert values["server_inlet_c"] == pytest.approx(24.0, abs=0.2)
+    assert values["server_fan_extra_kw"] < 1.0
+    assert values["control_mode"] == 2
+
+
+def test_optimizer_sets_the_server_inlet_temperature():
+    check_cold_night_for_total_energy(run_cold_night_for_total_energy(PlantControl()))
+
+
+@pytest.mark.twincat
+def test_optimizer_sets_the_server_inlet_temperature_on_twincat(twincat):
+    values = run_cold_night_for_total_energy(twincat)
+    check_cold_night_for_total_energy(values)
+    copy = run_cold_night_for_total_energy(PlantControl())
+    assert values == pytest.approx(copy, abs=1e-6)
+
+
 def test_new_plan_every_15_minutes(planner):
     system = LiveSystem(PlantControl(), "2025-04-15 10:00", planner)
     warm_up(system, 1800)

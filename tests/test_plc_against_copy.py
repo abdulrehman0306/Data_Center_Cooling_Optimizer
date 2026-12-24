@@ -8,6 +8,7 @@ import random
 
 import pytest
 
+from control import plc_limits as limits
 from control.closed_loop import ClosedLoop
 from control.plc_rules import PlantControl
 from plc_link.plant_types import as_dict
@@ -58,6 +59,7 @@ def test_same_decisions_in_a_planned_day_with_faults(both):
     loop.run(60)
     loop.operator.bRemote = True
     loop.optimizer.fChwSetpointC = 12.0
+    loop.optimizer.fInletSetpointC = 26.0
     loop.optimizer.fTankFlowM3h = 30.0
     loop.run(600, step_s=5)
 
@@ -76,6 +78,8 @@ def test_same_decisions_in_a_planned_day_with_faults(both):
     loop.optimizer.bFreeCooling = True
     loop.optimizer.fTankFlowM3h = -40.0
     loop.run(2400, step_s=5)
+    loop.optimizer.nChillers = 1                    # the mixing valve has work
+    loop.run(900, step_s=5)
     loop.optimizer_alive = False                    # watchdog
     loop.run(180, step_s=2)
     loop.optimizer_alive = True
@@ -84,6 +88,20 @@ def test_same_decisions_in_a_planned_day_with_faults(both):
     loop.run(120)
 
     assert both.states_seen == {0, 1, 2, 3, 4, 5}
+
+
+def test_same_decisions_when_the_condenser_water_is_too_cold(both):
+    loop = ClosedLoop(both, wet_bulb_c=7.0)
+    loop.operator.bRemote = True
+    loop.optimizer.nChillers = 1
+    loop.optimizer.bFreeCooling = True
+    loop.optimizer.fChwSetpointC = 12.0
+    loop.plant.mixing_valve_stuck = True
+    loop.run(3600, step_s=5)
+    assert loop.status.bFreeCoolingBlocked
+    loop.plant.condenser_sensor_error_k = -10.0     # now a chiller must trip
+    loop.run(limits.CONDENSER_TRIP_S + 60)
+    assert 6 in list(loop.status.nChillerTrip)
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
@@ -101,6 +119,9 @@ def test_same_decisions_with_random_events(both, seed):
         loop.plant.fan_fault = choose.random() < 0.05
         loop.plant.wet_bulb_c += choose.uniform(-3, 3)
         loop.optimizer.fChwSetpointC = choose.uniform(6, 18)
+        loop.optimizer.fInletSetpointC = choose.uniform(22, 28)
+        loop.plant.mixing_valve_stuck = choose.random() < 0.3
+        loop.plant.condenser_sensor_error_k = choose.choice([0.0, 0.0, -5.0])
         loop.optimizer.nChillers = choose.randrange(-1, 5)
         loop.optimizer.bFreeCooling = choose.random() < 0.5
         loop.optimizer.fTankFlowM3h = choose.uniform(-80, 80)

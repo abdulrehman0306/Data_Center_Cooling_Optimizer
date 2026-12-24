@@ -1,5 +1,5 @@
 scenario,optimizer_stops
-seconds_until_stable,493 / 605
+seconds_until_stable,495 / 607
 highest_server_inlet_c,25.07
 highest_chw_supply_c,11.1
 cooling_kwh,486.5

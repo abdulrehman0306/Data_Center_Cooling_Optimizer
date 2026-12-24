@@ -18,7 +18,7 @@ ALARM_TEXTS = (
     + [f"condenser water pump {i} tripped" for i in (1, 2, 3)]
     + ["tower fan tripped", "server inlet above the limit", "chilled water too warm",
        "no heartbeat from the optimizer", "setpoint of the optimizer was limited",
-       "not enough units available"]
+       "not enough units available", "condenser water too cold, free cooling stopped"]
 )
 
 

@@ -13,18 +13,22 @@ VAR_GLOBAL CONSTANT
     // Limits for the setpoints from Python
     CHW_SETPOINT_MIN_C      : LREAL := 8.0;
     CHW_SETPOINT_MAX_C      : LREAL := 16.0;
+    INLET_SETPOINT_MIN_C    : LREAL := 24.0;
+    INLET_SETPOINT_MAX_C    : LREAL := 26.0;
     TANK_FLOW_MAX_M3H       : LREAL := 60.0;
     TANK_EMPTY_PERCENT      : LREAL := 5.0;
     TANK_FULL_PERCENT       : LREAL := 95.0;
 
     // New setpoints are reached as a ramp, because the plant is slow
     SETPOINT_RAMP_K_PER_MIN : LREAL := 0.5;
+    INLET_RAMP_K_PER_MIN    : LREAL := 0.2;
     TANK_RAMP_M3H_PER_MIN   : LREAL := 6.0;
     // The setpoint does not fall further while the water is this much warmer
     SETPOINT_HOLD_K         : LREAL := 1.0;
 
     // Used when the optimizer is not there
     CHW_SETPOINT_SAFE_C     : LREAL := 10.0;
+    INLET_SETPOINT_SAFE_C   : LREAL := 25.0;
     HEARTBEAT_TIMEOUT_S     : LREAL := 60.0;
 
     // Staging of the chillers by load
@@ -47,6 +51,14 @@ VAR_GLOBAL CONSTANT
     CHILLER_FEEDBACK_S      : LREAL := 30.0;
     CHILLER_AFTER_RUN_S     : LREAL := 30.0;
 
+    // Condenser water. Too cold water can stop the refrigerant flow in a chiller.
+    CONDENSER_MIN_C         : LREAL := 18.3;
+    CONDENSER_SETPOINT_C    : LREAL := 18.8;    // for the mixing valve
+    MIXING_VALVE_MAX        : LREAL := 95.0;    // percent, some water must reach the tower
+    // Below the minimum. After a start with cold water some minutes are normal.
+    CONDENSER_ALARM_S       : LREAL := 300.0;   // alarm, and no more free cooling
+    CONDENSER_TRIP_S        : LREAL := 900.0;   // the chiller stops
+
     // Pumps and fan
     PUMP_FEEDBACK_S         : LREAL := 3.0;
     CW_PUMP_AFTER_RUN_S     : LREAL := 60.0;
@@ -57,7 +69,6 @@ VAR_GLOBAL CONSTANT
     FREE_COOLING_READY_K    : LREAL := 0.5;
 
     // Control loops
-    INLET_SETPOINT_C        : LREAL := 25.0;
     TOWER_SETPOINT_C        : LREAL := 20.0;
     PUMP_SPEED_MIN          : LREAL := 30.0;
     // Speed for each open chiller valve, so that all chillers get enough water:
@@ -67,7 +78,7 @@ VAR_GLOBAL CONSTANT
 
     // Alarms
     INLET_ALARM_C           : LREAL := 27.0;
-    ALARM_COUNT             : INT := 15;
+    ALARM_COUNT             : INT := 16;
 END_VAR
 ]]></Declaration>
   </GVL>

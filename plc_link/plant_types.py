@@ -33,6 +33,7 @@ class ChillerTripCause(IntEnum):
     CHW_FLOW_LOST = 3
     CW_FLOW_LOST = 4
     NO_FLOW_AT_START = 5
+    CONDENSER_TOO_COLD = 6
 
 
 class PumpTripCause(IntEnum):
@@ -53,6 +54,7 @@ class PlantInputs(ctypes.Structure):
         ("fServerInletC", ctypes.c_double),
         ("fCoolingLoadKw", ctypes.c_double),
         ("fTankColdPercent", ctypes.c_double),
+        ("fCondenserInC", ctypes.c_double),
         ("bChillerHealthy", Bool3),
         ("bChillerFeedback", Bool3),
         ("bChwFlow", Bool3),
@@ -73,6 +75,7 @@ class OptimizerSetpoints(ctypes.Structure):
     _fields_ = [
         ("fChwSetpointC", ctypes.c_double),
         ("fTankFlowM3h", ctypes.c_double),
+        ("fInletSetpointC", ctypes.c_double),
         ("nHeartbeat", ctypes.c_uint32),
         ("nChillers", ctypes.c_int16),
         ("bFreeCooling", ctypes.c_bool),
@@ -98,6 +101,8 @@ class PlantOutputs(ctypes.Structure):
         ("fTankFlowM3h", ctypes.c_double),
         ("fChwPumpSpeed", ctypes.c_double),
         ("fFanSpeed", ctypes.c_double),
+        ("fMixingValve", ctypes.c_double),
+        ("fInletSetpointC", ctypes.c_double),
         ("bChillerRun", Bool3),
         ("bChillerValve", Bool3),
         ("bChwPumpRun", Bool3),
@@ -120,9 +125,10 @@ class PlantStatus(ctypes.Structure):
         ("nChwPumpTrip", Int3),
         ("nCwPumpTrip", Int3),
         ("nFanTrip", ctypes.c_int16),
-        ("nAlarmState", ctypes.c_int16 * 15),
+        ("nAlarmState", ctypes.c_int16 * 16),
         ("bLinkOk", ctypes.c_bool),
         ("bSetpointLimited", ctypes.c_bool),
+        ("bFreeCoolingBlocked", ctypes.c_bool),
     ]
 
 

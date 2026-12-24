@@ -11,7 +11,7 @@ class ClosedLoop:
     def __init__(self, control, it_load_kw=1000.0, wet_bulb_c=10.0):
         self.control = control
         self.plant = LivePlant(it_load_kw, wet_bulb_c)
-        self.optimizer = OptimizerSetpoints(fChwSetpointC=10.0, nChillers=2)
+        self.optimizer = OptimizerSetpoints(fChwSetpointC=10.0, fInletSetpointC=25.0, nChillers=2)
         self.optimizer_alive = True
         self.operator = OperatorCommands(bEnable=True, bRemote=False)
         self.outputs = PlantOutputs()

@@ -4,7 +4,8 @@
     <Declaration><![CDATA[// Start and stop sequence of one chiller with its interlocks.
 // A chiller may only run while water flows through both sides. Without chilled
 // water flow the evaporator can freeze, without condenser water flow the
-// pressure gets too high.
+// pressure gets too high. With too cold condenser water the pressure gets too low
+// to move the refrigerant. This is allowed for some minutes after a start.
 FUNCTION_BLOCK FB_Chiller
 VAR_INPUT
     bRequest            : BOOL;
@@ -14,6 +15,7 @@ VAR_INPUT
     bRunFeedback        : BOOL;
     bChwFlow            : BOOL;
     bCwFlow             : BOOL;
+    bCondenserTooCold   : BOOL;     // condenser water below the minimum
     fStepS              : LREAL;
 END_VAR
 VAR_OUTPUT
@@ -33,6 +35,7 @@ VAR
     fbFeedback          : FB_ProcessTimer;
     fbChwLost           : FB_ProcessTimer;
     fbCwLost            : FB_ProcessTimer;
+    fbCondenserCold     : FB_ProcessTimer;
     fbAfterRun          : FB_ProcessTimer;
     fRunS               : LREAL;    // time since the start
     fOffS               : LREAL := GVL_Limits.MIN_OFF_S;    // free to start after power-up
@@ -51,6 +54,7 @@ fbFlowStart(bIn := eState = E_ChillerState.WAIT_FLOW, fSetS := GVL_Limits.FLOW_S
 fbFeedback(bIn := bRunCommand AND NOT bRunFeedback, fSetS := GVL_Limits.CHILLER_FEEDBACK_S, fStepS := fStepS);
 fbChwLost(bIn := bRunCommand AND NOT bChwFlow, fSetS := GVL_Limits.FLOW_LOST_S, fStepS := fStepS);
 fbCwLost(bIn := bRunCommand AND NOT bCwFlow, fSetS := GVL_Limits.FLOW_LOST_S, fStepS := fStepS);
+fbCondenserCold(bIn := bRunCommand AND bCondenserTooCold, fSetS := GVL_Limits.CONDENSER_TRIP_S, fStepS := fStepS);
 fbAfterRun(bIn := eState = E_ChillerState.STOPPING AND NOT bRunFeedback, fSetS := GVL_Limits.CHILLER_AFTER_RUN_S, fStepS := fStepS);
 
 IF eState = E_ChillerState.OFF OR eState = E_ChillerState.TRIPPED THEN
@@ -76,6 +80,8 @@ ELSIF fbChwLost.bDone THEN
     eNewTrip := E_ChillerTripCause.CHW_FLOW_LOST;
 ELSIF fbCwLost.bDone THEN
     eNewTrip := E_ChillerTripCause.CW_FLOW_LOST;
+ELSIF fbCondenserCold.bDone THEN
+    eNewTrip := E_ChillerTripCause.CONDENSER_TOO_COLD;
 ELSIF fbFlowStart.bDone AND NOT fbFlowStable.bDone THEN
     eNewTrip := E_ChillerTripCause.NO_FLOW_AT_START;
 END_IF

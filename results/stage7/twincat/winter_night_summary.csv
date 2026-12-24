@@ -1,7 +1,7 @@
 scenario,winter_night
 seconds_until_stable,no fault
-highest_server_inlet_c,25.17
-highest_chw_supply_c,12.53
+highest_server_inlet_c,25.16
+highest_chw_supply_c,12.51
 cooling_kwh,980.9
 mean_pue,1.164
 broken_limits,none

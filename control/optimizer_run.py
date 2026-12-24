@@ -5,6 +5,7 @@ through the Python copy of the PLC limits (Setpoints in plc_rules.py). Sequences
 that take seconds or minutes are simplified to steps of 15 minutes.
 """
 
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -62,19 +63,18 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
     for step, now in enumerate(simulated.itertuples()):
         wet_bulbs, loads = forecast.at(step)
         plan = planner.plan(wet_bulbs, loads, tank, chillers, free_cooling, plc.chw_setpoint_c, inlet_setpoint_c)
-        # The PLC of this project holds a fixed server inlet temperature. So this
-        # value goes straight to the plant model, inside the limits of the plan.
-        inlet_setpoint_c = plan.inlet_setpoint_c[0]
 
         # Python suggests, the PLC checks.
         suggestion.nHeartbeat += 1
         suggestion.fChwSetpointC = plan.supply_c[0]
+        suggestion.fInletSetpointC = plan.inlet_setpoint_c[0]
         suggestion.nChillers = int(plan.chillers[0])
         suggestion.bFreeCooling = bool(plan.free_cooling[0])
         suggestion.fTankFlowM3h = plan.tank_flow[0]
         cold_percent = 100 * tank.cold_m3 / settings.TANK_VOLUME_M3
         # In 15 minutes the water has followed, so it is at the old setpoint.
         plc.step(suggestion, True, True, cold_percent, plc.chw_setpoint_c, step_h * 3600)
+        inlet_setpoint_c = plc.inlet_setpoint_c
 
         starts_free_cooling = plc.free_cooling and not free_cooling
         if starts_free_cooling:
@@ -121,7 +121,12 @@ def run_optimizer(inputs, forecast_error, use_tank=True, seed=settings.FORECAST_
     return pd.DataFrame(rows, index=simulated.index).join(simulated)
 
 
-RUNS = Path(__file__).parent.parent / "data" / "optimizer_runs"
+DATA = Path(__file__).parent.parent / "data"
+# Years without the minimum condenser water temperature (Stages 6 to 11) and with
+# it are kept apart.
+RUNS_WITHOUT_MINIMUM = DATA / "optimizer_runs"
+RUNS_WITH_MINIMUM = DATA / "optimizer_runs_condenser_minimum"
+RUNS = RUNS_WITHOUT_MINIMUM if settings.CONDENSER_SETPOINT_C is None else RUNS_WITH_MINIMUM
 # The settings of run_optimizer for each scenario
 SCENARIOS = {
     "perfect_forecast": dict(forecast_error=False),
@@ -159,15 +164,18 @@ def run_month(scenario, month):
     result[result.index.month == month].round(5).to_csv(file)
 
 
-def load_year(scenario):
+def load_year(scenario, folder=RUNS):
     """All twelve months of one scenario."""
-    files = [RUNS / f"{scenario}_{month:02d}.csv.gz" for month in range(1, 13)]
+    files = [folder / f"{scenario}_{month:02d}.csv.gz" for month in range(1, 13)]
     return pd.concat([pd.read_csv(f, index_col=0, parse_dates=True) for f in files])
 
 
 def main():
-    """Calculate all scenarios. Files that exist are kept: delete them after a change."""
-    tasks = [(scenario, month) for scenario in SCENARIOS for month in range(1, 13)]
+    """Calculate the scenarios named in the command line, or all.
+
+    Files that exist are kept: delete them after a change.
+    """
+    tasks = [(scenario, month) for scenario in sys.argv[1:] or SCENARIOS for month in range(1, 13)]
     with ProcessPoolExecutor(max_workers=3) as pool:
         for task in [pool.submit(run_month, *t) for t in tasks]:
             task.result()

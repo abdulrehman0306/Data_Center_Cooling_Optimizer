@@ -12,7 +12,8 @@ TYPE E_ChillerTripCause :
     NO_RUN_FEEDBACK     := 2,
     CHW_FLOW_LOST       := 3,   // no chilled water flow
     CW_FLOW_LOST        := 4,   // no condenser water flow
-    NO_FLOW_AT_START    := 5
+    NO_FLOW_AT_START    := 5,
+    CONDENSER_TOO_COLD  := 6    // condenser water below the minimum for too long
 ) INT;
 END_TYPE
 ]]></Declaration>

@@ -32,6 +32,8 @@ class LivePlant:
         self.chw_supply_c = 12.0
         self.chw_return_c = 20.0
         self.tower_water_c = 20.0
+        self.condenser_out_c = 20.0     # water in the condensers and the mixing pipe
+        self.mixing_share = 0.0         # real position of the mixing valve, 0 to 1
         self.server_inlet_c = 25.0
         self.tank = Tank(cold_m3=settings.TANK_VOLUME_M3 / 2, cold_c=10.0, warm_c=20.0)
 
@@ -48,6 +50,8 @@ class LivePlant:
         self.chw_pump_fault = [False] * 3
         self.cw_pump_fault = [False] * 3
         self.fan_fault = False
+        self.mixing_valve_stuck = False
+        self.condenser_sensor_error_k = 0.0
         self.chiller_no_feedback = [False] * 3
         self.chw_pump_no_feedback = [False] * 3
         self.cw_pump_no_feedback = [False] * 3
@@ -64,11 +68,11 @@ class LivePlant:
         self.chw_flow = 0.0
         self.cw_flow = 0.0
 
-        # Only for the dashboard: water temperatures between the units.
+        # Water temperatures between the units.
         self.chiller_unit_power_kw = [0.0] * 3
         self.chiller_inlet_c = self.chw_return_c
-        self.condenser_in_c = self.tower_water_c
-        self.tower_return_c = self.tower_water_c
+        self.condenser_in_c = self.tower_water_c    # behind the mixing valve
+        self.tower_side_c = self.tower_water_c      # before it
 
     # --- Which equipment really runs -------------------------------------------
 
@@ -108,9 +112,10 @@ class LivePlant:
         self.chw_flow = sum(self.chw_pumps_running()) * settings.CHW_PUMP_FLOW_M3_PER_H * commands.fChwPumpSpeed / 100
         self.cw_flow = sum(self.cw_pumps_running()) * settings.CW_PUMP_FLOW_M3_PER_H
 
-        rejected_kw = 0.0
+        self._move_mixing_valve(commands.fMixingValve / 100, step_s)
+
         if self.chw_flow > 0:
-            rejected_kw = self._cool_water(commands, step_s)
+            self._cool_water(commands, step_s)
         else:
             # Without flow nothing is cooled and the hall heats up.
             self.cooling_load_kw = self.chiller_cooling_kw = 0.0
@@ -118,11 +123,19 @@ class LivePlant:
             self.chiller_unit_power_kw = [0.0] * 3
             self.free_cooling_kw = self.chiller_power_kw = 0.0
             self.tank_flow = self.tank_gain_kwh = 0.0
+            self.tower_side_c = self.condenser_in_c = self.tower_water_c
         self._warm_hall(step_s)
-        self._cool_tower_water(rejected_kw, commands.fFanSpeed / 100, step_s)
+        self._cool_tower_water(commands.fFanSpeed / 100, step_s)
+
+    def _move_mixing_valve(self, wanted_share, step_s):
+        """The valve needs some time. A stuck valve stays where it is."""
+        if self.mixing_valve_stuck:
+            return
+        way = step_s / settings.MIXING_VALVE_TRAVEL_S
+        self.mixing_share += min(max(wanted_share - self.mixing_share, -way), way)
 
     def _cool_water(self, commands, step_s):
-        """Hall, tank, free cooling and chillers. Returns the heat for the tower."""
+        """Hall, tank, free cooling and chillers."""
         step_h = step_s / 3600
         # The tank flow can only be a part of the pumped flow.
         most = self.chw_flow / 2
@@ -142,26 +155,28 @@ class LivePlant:
         # Water that goes back to the plant
         water_c = ((hall_flow - discharge) * self.chw_return_c + charge * self.tank.warm_c) / plant_flow
         chw = heat_flow_kw_per_k(plant_flow)
-        cw = heat_flow_kw_per_k(self.cw_flow)
+        # Only the water that the mixing valve does not send back comes from the tower.
+        tower_side = heat_flow_kw_per_k(self.cw_flow) * (1 - self.mixing_share)
 
         # Free cooling heat exchanger, then the chillers
         self.free_cooling_kw = 0.0
-        condenser_in_c = self.tower_water_c
-        if commands.bFreeCoolingValve and cw > 0:
-            self.free_cooling_kw = hx_heat_per_degree(chw, cw) * (water_c - self.tower_water_c)
+        self.tower_side_c = self.tower_water_c
+        if commands.bFreeCoolingValve and tower_side > 0:
+            self.free_cooling_kw = hx_heat_per_degree(chw, tower_side) * (water_c - self.tower_water_c)
             water_c -= self.free_cooling_kw / chw
-            condenser_in_c += self.free_cooling_kw / cw
+            self.tower_side_c += self.free_cooling_kw / tower_side
 
-        self.chiller_inlet_c, self.condenser_in_c = water_c, condenser_in_c
+        self.chiller_inlet_c = water_c
+        self.condenser_in_c = (self.mixing_share * self.condenser_out_c
+                               + (1 - self.mixing_share) * self.tower_side_c)
         wanted_kw = max(chw * (water_c - commands.fChwSetpointC), 0.0)
-        self._load_chillers(wanted_kw, commands.fChwSetpointC, condenser_in_c, step_s)
+        self._load_chillers(wanted_kw, commands.fChwSetpointC, self.condenser_in_c, step_s)
         water_c -= self.chiller_cooling_kw / chw
 
         self.tank, self.tank_gain_kwh = tank_step(self.tank, self.tank_flow, self.chw_supply_c, self.chw_return_c, step_h)
 
         # The water in the pipes slows the change of the supply temperature.
         self.chw_supply_c += chw * (water_c - self.chw_supply_c) * step_s / (settings.CHW_LOOP_VOLUME_M3 * KJ_PER_M3_K)
-        return self.free_cooling_kw + self.chiller_cooling_kw + self.chiller_power_kw
 
     def _warm_hall(self, step_s):
         """The air follows the water with a delay, because the coils store heat."""
@@ -193,16 +208,22 @@ class LivePlant:
             self.chiller_unit_power_kw[i] = chiller_power_kw(self.chiller_load_kw[i], chw_temp_c, condenser_in_c)
             self.chiller_power_kw += self.chiller_unit_power_kw[i]
 
-    def _cool_tower_water(self, rejected_kw, fan_speed, step_s):
+    def _cool_tower_water(self, fan_speed, step_s):
+        """Condenser water loop, tower and tower basin."""
+        # The water in the condensers takes the heat, also when it does not flow.
         self.tower_heat_kw = 0.0
-        self.tower_return_c = self.tower_water_c
+        to_tower_kw = leaving_kw = 0.0
         if self.cw_flow > 0:
-            cw = heat_flow_kw_per_k(self.cw_flow)
-            self.tower_return_c = self.tower_water_c + rejected_kw / cw
+            # Water that leaves to the tower is replaced by water from the tower side.
+            tower_side = heat_flow_kw_per_k(self.cw_flow) * (1 - self.mixing_share)
+            leaving_kw = tower_side * (self.condenser_out_c - self.tower_side_c)
+            to_tower_kw = tower_side * (self.condenser_out_c - self.tower_water_c)
             if self.fan_running():
-                water_in_c = self.tower_water_c + rejected_kw / cw
-                self.tower_heat_kw = tower_heat_kw(water_in_c, self.wet_bulb_c, cw, fan_speed, TOWER_UA_KW_PER_K)
-        surplus_kw = rejected_kw - self.tower_heat_kw
+                self.tower_heat_kw = tower_heat_kw(
+                    self.condenser_out_c, self.wet_bulb_c, tower_side, fan_speed, TOWER_UA_KW_PER_K)
+        surplus_kw = self.chiller_cooling_kw + self.chiller_power_kw - leaving_kw
+        self.condenser_out_c += surplus_kw * step_s / (settings.CONDENSER_LOOP_VOLUME_M3 * KJ_PER_M3_K)
+        surplus_kw = to_tower_kw - self.tower_heat_kw
         self.tower_water_c += surplus_kw * step_s / (settings.TOWER_BASIN_VOLUME_M3 * KJ_PER_M3_K)
 
     def stored_heat_kwh(self):
@@ -212,6 +233,7 @@ class LivePlant:
             # Coils: the more they cool the air, the colder they are.
             - settings.HALL_COIL_DELAY_S * self.air_cooling_kw / 3600
             + settings.CHW_LOOP_VOLUME_M3 * KJ_PER_M3_K * self.chw_supply_c / 3600
+            + settings.CONDENSER_LOOP_VOLUME_M3 * KJ_PER_M3_K * self.condenser_out_c / 3600
             + settings.TOWER_BASIN_VOLUME_M3 * KJ_PER_M3_K * self.tower_water_c / 3600
             + self.tank.heat_content_kwh()
         )
@@ -247,6 +269,7 @@ class LivePlant:
         s.fTowerWaterC = self.tower_water_c
         s.fServerInletC = self.server_inlet_c
         s.fCoolingLoadKw = self.cooling_load_kw
+        s.fCondenserInC = self.condenser_in_c + self.condenser_sensor_error_k
         s.fTankColdPercent = 100 * self.tank.cold_m3 / settings.TANK_VOLUME_M3
         s.bChillerHealthy[:] = [not fault for fault in self.chiller_fault]
         s.bChwPumpHealthy[:] = [not fault for fault in self.chw_pump_fault]

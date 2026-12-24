@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1">
   <POU Name="FB_PI" Id="{29f08027-b048-51eb-b091-df9c3b209f3b}" SpecialFunc="None">
-    <Declaration><![CDATA[// PI controller for a drive speed in percent.
+    <Declaration><![CDATA[// PI controller for a drive speed or a valve position in percent.
 FUNCTION_BLOCK FB_PI
 VAR_INPUT
     bAuto               : BOOL;     // FALSE = the output follows fManual
     fManual             : LREAL;
-    fError              : LREAL;    // positive = more speed is needed
+    fError              : LREAL;    // positive = more output is needed
     fGain               : LREAL;    // percent per K
     fIntegralTimeS      : LREAL;
     fMin                : LREAL;
@@ -23,8 +23,8 @@ END_VAR
     <Implementation>
       <ST><![CDATA[IF bAuto THEN
     fIntegral := fIntegral + fGain * fError * fStepS / fIntegralTimeS;
-    // The integral part stays inside the speed range. Otherwise it would grow
-    // while the drive is at its limit and react late afterwards (windup).
+    // The integral part stays inside the output range. Otherwise it would grow
+    // while the output is at its limit and react late afterwards (windup).
     fIntegral := LIMIT(fMin, fIntegral, fMax);
     fOut := LIMIT(fMin, fIntegral + fGain * fError, fMax);
 ELSE

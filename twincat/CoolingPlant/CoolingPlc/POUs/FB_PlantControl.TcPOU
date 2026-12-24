@@ -26,9 +26,10 @@ VAR
     fbCwAfterRun        : FB_ProcessTimer;
     fbPumpSpeed         : FB_PI;
     fbFanSpeed          : FB_PI;
-    fbAlarm             : ARRAY[1..15] OF FB_Alarm;
-    bAlarmCondition     : ARRAY[1..15] OF BOOL;
-    fAlarmDelayS        : ARRAY[1..15] OF LREAL;
+    fbMixingValve       : FB_PI;
+    fbAlarm             : ARRAY[1..16] OF FB_Alarm;
+    bAlarmCondition     : ARRAY[1..16] OF BOOL;
+    fAlarmDelayS        : ARRAY[1..16] OF LREAL;
     i                   : INT;
     nChillersRunning    : INT;
     nValvesOpen         : INT;
@@ -36,7 +37,15 @@ VAR
     nCwPumps            : INT;
     nCwWanted           : INT;
     bAnyCwPump          : BOOL;
+    bAnyChillerOn       : BOOL;     // at least one has its run command
+    bCondenserTooCold   : BOOL;
+    fbTooCold           : FB_ProcessTimer;
+    bFreeCoolingBlocked : BOOL;
+    bAllTripped         : BOOL;     // no chiller is left
+    bFreeCooling        : BOOL;     // allowed now
+    bOnlyFreeCooling    : BOOL;
     bFanFull            : BOOL;
+    bFanSlow            : BOOL;     // warm up the tower water as fast as possible
     fFanError           : LREAL;
 END_VAR
 ]]></Declaration>
@@ -50,6 +59,25 @@ fbSetpoints(
     fChwSupplyC := stInputs.fChwSupplyC,
     fStepS := fStepS);
 
+// If the mixing valve cannot hold the minimum condenser water temperature, all
+// chillers would trip one after the other. So free cooling stops before that. Then
+// the tower holds its normal, warmer setpoint. Free cooling comes back after a reset.
+IF stOperator.bReset THEN
+    bFreeCoolingBlocked := FALSE;
+END_IF
+bCondenserTooCold := stInputs.fCondenserInC < GVL_Limits.CONDENSER_MIN_C;
+fbTooCold(bIn := bAnyChillerOn AND bCondenserTooCold, fSetS := GVL_Limits.CONDENSER_ALARM_S, fStepS := fStepS);
+IF fbTooCold.bDone THEN
+    bFreeCoolingBlocked := TRUE;
+END_IF
+// Free cooling is the last source of cooling when all chillers have tripped. Then it
+// is always allowed, also without the optimizer.
+bAllTripped := TRUE;
+FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
+    bAllTripped := bAllTripped AND fbChiller[i].bTripped;
+END_FOR
+bFreeCooling := (fbSetpoints.bFreeCooling AND NOT bFreeCoolingBlocked) OR (fbSetpoints.nMode > 0 AND bAllTripped);
+
 // 2. How many chillers are needed?
 nChillersRunning := 0;
 FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
@@ -60,7 +88,7 @@ END_FOR
 fbStaging(
     nMode := fbSetpoints.nMode,
     nRequested := fbSetpoints.nChillers,
-    bFreeCooling := fbSetpoints.bFreeCooling,
+    bFreeCooling := bFreeCooling,
     nRunning := nChillersRunning,
     fChwSetpointC := fbSetpoints.fChwSetpointC,
     fChwSupplyC := stInputs.fChwSupplyC,
@@ -78,6 +106,7 @@ FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
 END_FOR
 fbChillerSelector();
 nValvesOpen := 0;
+bAnyChillerOn := FALSE;
 FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
     fbChiller[i](
         bRequest := fbChillerSelector.bSelected[i],
@@ -87,10 +116,12 @@ FOR i := 1 TO GVL_Limits.UNITS_INSTALLED DO
         bRunFeedback := stInputs.bChillerFeedback[i],
         bChwFlow := stInputs.bChwFlow[i],
         bCwFlow := stInputs.bCwFlow[i],
+        bCondenserTooCold := bCondenserTooCold,
         fStepS := fStepS);
     IF fbChiller[i].bValveOpen THEN
         nValvesOpen := nValvesOpen + 1;
     END_IF
+    bAnyChillerOn := bAnyChillerOn OR fbChiller[i].bRunCommand;
 END_FOR
 
 // 4. Chilled water pumps run as long as the plant is on or a chiller needs flow.
@@ -102,7 +133,7 @@ END_IF
 // 5. Condenser water pumps: one for each chiller, two for free cooling. The
 // number goes up at once and goes down only after a delay.
 nCwWanted := nValvesOpen;
-IF fbStaging.bValveOpen OR fbSetpoints.bFreeCooling THEN
+IF fbStaging.bValveOpen OR bFreeCooling THEN
     nCwWanted := GVL_Limits.UNITS_ON_DUTY;
 END_IF
 nCwWanted := MIN(nCwWanted, GVL_Limits.UNITS_ON_DUTY);
@@ -157,7 +188,7 @@ fbFan(
 fbPumpSpeed(
     bAuto := nChwPumps > 0,
     fManual := GVL_Limits.PUMP_SPEED_MIN,
-    fError := stInputs.fServerInletC - GVL_Limits.INLET_SETPOINT_C,
+    fError := stInputs.fServerInletC - fbSetpoints.fInletSetpointC,
     fGain := 10.0,
     fIntegralTimeS := 120.0,
     fMin := MAX(GVL_Limits.PUMP_SPEED_MIN, GVL_Limits.PUMP_SPEED_PER_VALVE * nValvesOpen),
@@ -166,19 +197,34 @@ fbPumpSpeed(
 // The fan holds the tower water temperature. In free cooling without chillers it
 // holds the chilled water temperature. When both work together, or when the
 // tower has to get cold for free cooling, colder is always better: full speed.
-bFanFull := fbSetpoints.bFreeCooling AND (NOT fbStaging.bValveOpen OR fbStaging.nNeeded > 0);
-IF fbStaging.bValveOpen AND fbStaging.nNeeded = 0 THEN
+bOnlyFreeCooling := fbStaging.bValveOpen AND (fbStaging.nNeeded = 0 OR bAllTripped);
+bFanFull := bFreeCooling AND NOT bOnlyFreeCooling;
+bFanSlow := bFreeCoolingBlocked AND bCondenserTooCold AND NOT bAllTripped;
+IF bOnlyFreeCooling THEN
     fFanError := stInputs.fChwSupplyC - fbSetpoints.fChwSetpointC;
 ELSE
     fFanError := stInputs.fTowerWaterC - GVL_Limits.TOWER_SETPOINT_C;
 END_IF
 fbFanSpeed(
-    bAuto := bAnyCwPump AND NOT bFanFull,
+    bAuto := bAnyCwPump AND NOT bFanFull AND NOT bFanSlow,
     fManual := SEL(bFanFull, GVL_Limits.FAN_SPEED_MIN, 100.0),
     fError := fFanError,
     fGain := 15.0,
     fIntegralTimeS := 900.0,    // slow, because the tower basin holds much water
     fMin := GVL_Limits.FAN_SPEED_MIN,
+    fStepS := fStepS);
+
+// The mixing valve sends warm water from the condenser outlet back to the inlet.
+// It works only while a chiller runs. Without a chiller there is no warm water,
+// and free cooling needs all the cold water it can get.
+fbMixingValve(
+    bAuto := bAnyChillerOn AND bAnyCwPump,
+    fManual := 0.0,
+    fError := GVL_Limits.CONDENSER_SETPOINT_C - stInputs.fCondenserInC,
+    fGain := 10.0,
+    fIntegralTimeS := 30.0,
+    fMin := 0.0,
+    fMax := GVL_Limits.MIXING_VALVE_MAX,
     fStepS := fStepS);
 
 // 8. Alarms. They only inform the operator, no control depends on them.
@@ -197,6 +243,8 @@ bAlarmCondition[13] := stOperator.bRemote AND NOT fbSetpoints.bLinkOk;
 bAlarmCondition[14] := fbSetpoints.bLimited;
 bAlarmCondition[15] := fbChillerSelector.nMissing > 0
     OR fbChwPumpSelector.nMissing > 0 OR fbCwPumpSelector.nMissing > 0;
+// The minimum could not be held. Active until the reset, like the blocked free cooling.
+bAlarmCondition[16] := bFreeCoolingBlocked;
 FOR i := 1 TO GVL_Limits.ALARM_COUNT DO
     fbAlarm[i](
         bCondition := bAlarmCondition[i],
@@ -226,12 +274,15 @@ stOutputs.fTankFlowM3h := fbSetpoints.fTankFlowM3h;
 // once. 200 m3/h is 100 percent, so 1 m3/h is 0.5 percent.
 stOutputs.fChwPumpSpeed := MIN(fbPumpSpeed.fOut + 0.5 * MAX(fbSetpoints.fTankFlowM3h, 0.0), 100.0);
 stOutputs.fFanSpeed := fbFanSpeed.fOut;
+stOutputs.fMixingValve := fbMixingValve.fOut;
+stOutputs.fInletSetpointC := fbSetpoints.fInletSetpointC;
 stStatus.nMode := fbSetpoints.nMode;
 stStatus.nChillersNeeded := fbStaging.nNeeded;
 stStatus.nHelp := fbStaging.nHelp;
 stStatus.nFanTrip := fbFan.eTripCause;
 stStatus.bLinkOk := fbSetpoints.bLinkOk;
 stStatus.bSetpointLimited := fbSetpoints.bLimited;
+stStatus.bFreeCoolingBlocked := bFreeCoolingBlocked;
 ]]></ST>
     </Implementation>
   </POU>

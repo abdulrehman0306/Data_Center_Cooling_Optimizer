@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import settings
 from control import plc_limits
 from control.closed_loop import ClosedLoop
 from control.plc_rules import PlantControl
@@ -37,6 +38,37 @@ def test_live_plant_settles_at_the_steady_state_of_the_year_model():
     assert loop.plant.tower_heat_kw == pytest.approx(steady["rejected_kw"], rel=0.01)
 
 
+def test_live_mixing_valve_settles_at_the_steady_state_of_the_year_model():
+    loop = ClosedLoop(PlantControl(), wet_bulb_c=7.0)
+    loop.operator.bRemote = True
+    loop.optimizer.fChwSetpointC = 12.0
+    loop.optimizer.nChillers = 1
+    loop.optimizer.bFreeCooling = True
+    loop.run(14400, step_s=5)
+    steady = plant_step(1000, 7.0, 12.0, 1, True)
+    assert loop.plant.mixing_share == pytest.approx(steady["mixing_share"], abs=0.01)
+    assert loop.plant.condenser_in_c == pytest.approx(steady["condenser_in_c"], abs=0.05)
+    assert loop.plant.free_cooling_kw == pytest.approx(steady["free_cooling_kw"], rel=0.01)
+    assert loop.plant.chiller_power_kw == pytest.approx(steady["chiller_power_kw"], rel=0.01)
+
+
+def test_heat_balance_closes_with_the_mixing_valve():
+    loop = ClosedLoop(PlantControl(), wet_bulb_c=5.0)
+    loop.operator.bRemote = True
+    loop.optimizer.nChillers = 1
+    loop.optimizer.bFreeCooling = True
+    start_kwh = loop.plant.stored_heat_kwh()
+    heat_kwh = 0.0
+    for second in range(3600):
+        if second == 2400:
+            loop.plant.cw_pump_fault = [True] * 3       # no condenser water at all
+        loop.step()
+        heat_kwh += (loop.plant.heat_in_kw() - loop.plant.tower_heat_kw) / 3600 + loop.plant.tank_gain_kwh
+        if second == 2399:
+            assert loop.plant.mixing_share > 0.2
+    assert loop.plant.stored_heat_kwh() - start_kwh == pytest.approx(heat_kwh, abs=0.001)
+
+
 def test_python_limits_are_the_same_as_in_the_plc():
     path = Path("twincat/CoolingPlant/CoolingPlc/GVLs/GVL_Limits.TcGVL")
     lines = re.findall(r"^\s*(\w+)\s*: \w+ := ([\d.]+);", path.read_text(encoding="utf-8"), re.MULTILINE)
@@ -44,6 +76,15 @@ def test_python_limits_are_the_same_as_in_the_plc():
     python = {name: float(value) for name, value in vars(plc_limits).items() if name.isupper()}
     assert len(plc) > 30
     assert plc == python
+
+
+def test_plant_model_and_plc_hold_the_same_condenser_temperature():
+    assert settings.CONDENSER_MIN_C == plc_limits.CONDENSER_MIN_C
+    assert settings.CONDENSER_SETPOINT_C == plc_limits.CONDENSER_SETPOINT_C
+    assert settings.MIXING_VALVE_MAX_SHARE * 100 == plc_limits.MIXING_VALVE_MAX
+    assert settings.SERVER_INLET_SETPOINT_C == plc_limits.INLET_SETPOINT_SAFE_C
+    assert settings.PLAN_INLET_SETPOINTS_C[0] == plc_limits.INLET_SETPOINT_MIN_C
+    assert settings.PLAN_INLET_SETPOINTS_C[-1] == plc_limits.INLET_SETPOINT_MAX_C
 
 
 def test_cooling_drops_at_the_trip_and_comes_back_slowly():

@@ -1,7 +1,10 @@
 """The whole cooling plant for one time step in steady state.
 
 Water path: hall -> free cooling heat exchanger -> chillers -> hall.
-Tower water path: tower -> free cooling heat exchanger -> chillers -> tower.
+Tower water path: tower -> free cooling heat exchanger -> mixing valve -> pumps
+-> chillers -> tower. When the water is too cold for the chillers, the mixing
+valve takes a part of the warm water behind the chillers instead. Then less water
+goes over the tower and the heat exchanger, which costs some free cooling.
 """
 
 from functools import lru_cache
@@ -30,20 +33,55 @@ def tower_loop(cooling_kw, chw_supply_c, chw_return_c, chw_flow, cw_flow, chille
     """Find the tower water temperature at which all heat flows fit together.
 
     Returns a dictionary with the free cooling and chiller share, the chiller
-    power, the tower water temperature and the fan speed.
+    power, the tower water temperature, the fan speed and the mixing share.
     """
-    hx = hx_heat_per_degree(chw_flow, cw_flow) if free_cooling_on else 0.0
+    setpoint_c = settings.CONDENSER_SETPOINT_C
+
+    def free_cooling(tower_water_c, mixing_share):
+        """Heat over the heat exchanger and water temperature behind it."""
+        if not free_cooling_on:
+            return 0.0, tower_water_c
+        tower_flow = cw_flow * (1 - mixing_share)
+        hx = hx_heat_per_degree(chw_flow, tower_flow)
+        free_kw = min(max(hx * (chw_return_c - tower_water_c), 0.0), cooling_kw)
+        return free_kw, tower_water_c + free_kw / tower_flow
+
+    def chiller_loads(needed_kw, condenser_in_c):
+        """Cooling and electric power of all running chillers."""
+        if chillers_on == 0:
+            return 0.0, 0.0
+        limit = chillers_on * chiller_capacity_kw(chw_supply_c, condenser_in_c)
+        chiller_kw = min(needed_kw, limit)
+        return chiller_kw, chillers_on * chiller_power_kw(chiller_kw / chillers_on, chw_supply_c, condenser_in_c)
+
+    def mixed_c(tower_water_c, mixing_share, condenser_c):
+        """Water temperature behind the mixing valve.
+
+        The mix is share x outlet + (1 - share) x tower side, and the outlet is
+        the mix plus the heat of the chillers. Solved for the mix.
+        """
+        free_kw, tower_side_c = free_cooling(tower_water_c, mixing_share)
+        heat_kw = sum(chiller_loads(cooling_kw - free_kw, condenser_c))
+        return tower_side_c + mixing_share / (1 - mixing_share) * heat_kw / cw_flow
+
+    def mixing(tower_water_c):
+        """Share of warm water that the valve needs, and the mixed temperature."""
+        free_kw, tower_side_c = free_cooling(tower_water_c, 0.0)
+        nothing_to_do = setpoint_c is None or chillers_on == 0 or cooling_kw - free_kw <= 0
+        if nothing_to_do or tower_side_c >= setpoint_c:
+            return 0.0, tower_side_c
+        most = settings.MIXING_VALVE_MAX_SHARE
+        if mixed_c(tower_water_c, most, setpoint_c) < setpoint_c:
+            return most, mixed_c(tower_water_c, most, setpoint_c)   # still too cold
+        share = bisect(lambda s: mixed_c(tower_water_c, s, setpoint_c) - setpoint_c, 0.0, most)
+        return share, setpoint_c
 
     def loads_at(tower_water_c):
-        free_kw = min(max(hx * (chw_return_c - tower_water_c), 0.0), cooling_kw)
-        # The heat exchanger warms the tower water before it gets to the chillers.
-        condenser_in_c = tower_water_c + free_kw / cw_flow
-        chiller_kw, power_kw = 0.0, 0.0
-        if chillers_on > 0:
-            limit = chillers_on * chiller_capacity_kw(chw_supply_c, condenser_in_c)
-            chiller_kw = min(cooling_kw - free_kw, limit)
-            power_kw = chillers_on * chiller_power_kw(chiller_kw / chillers_on, chw_supply_c, condenser_in_c)
+        mixing_share, condenser_in_c = mixing(tower_water_c)
+        free_kw, tower_side_c = free_cooling(tower_water_c, mixing_share)
+        chiller_kw, power_kw = chiller_loads(cooling_kw - free_kw, condenser_in_c)
         return {
+            "mixing_share": mixing_share,
             "free_cooling_kw": free_kw,
             "chiller_cooling_kw": chiller_kw,
             "chiller_power_kw": power_kw,
@@ -52,9 +90,11 @@ def tower_loop(cooling_kw, chw_supply_c, chw_return_c, chw_flow, cw_flow, chille
         }
 
     def surplus(tower_water_c):
-        rejected_kw = loads_at(tower_water_c)["rejected_kw"]
-        water_in_c = tower_water_c + rejected_kw / cw_flow
-        return tower_heat_kw(water_in_c, wet_bulb_c, cw_flow, 1.0, TOWER_UA_KW_PER_K) - rejected_kw
+        loads = loads_at(tower_water_c)
+        rejected_kw = loads["rejected_kw"]
+        tower_flow = cw_flow * (1 - loads["mixing_share"])
+        water_in_c = tower_water_c + rejected_kw / tower_flow
+        return tower_heat_kw(water_in_c, wet_bulb_c, tower_flow, 1.0, TOWER_UA_KW_PER_K) - rejected_kw
 
     # Coldest water with the fan at full speed.
     coldest_c = bisect(surplus, wet_bulb_c, wet_bulb_c + 50.0)
@@ -62,14 +102,15 @@ def tower_loop(cooling_kw, chw_supply_c, chw_return_c, chw_flow, cw_flow, chille
     # Colder water than needed only costs fan power.
     wanted_c = tower_setpoint_c
     if free_cooling_on:
-        wanted_c = chw_return_c - cooling_kw / hx
+        wanted_c = chw_return_c - cooling_kw / hx_heat_per_degree(chw_flow, cw_flow)
     tower_water_c = max(coldest_c, wanted_c)
 
     result = loads_at(tower_water_c)
     result["tower_water_c"] = tower_water_c
     result["fan_speed"] = 1.0
     if tower_water_c > coldest_c:
-        result["fan_speed"] = fan_speed_for(result["rejected_kw"], tower_water_c, wet_bulb_c, cw_flow)
+        tower_flow = cw_flow * (1 - result["mixing_share"])
+        result["fan_speed"] = fan_speed_for(result["rejected_kw"], tower_water_c, wet_bulb_c, tower_flow)
     return result
 
 
@@ -144,6 +185,7 @@ def plant_step(it_load_kw, wet_bulb_c, chw_supply_c, chillers_on, free_cooling_o
     result = {
         "free_cooling_kw": 0.0, "chiller_cooling_kw": 0.0, "chiller_power_kw": 0.0,
         "rejected_kw": 0.0, "condenser_in_c": None, "tower_water_c": None, "fan_speed": 0.0,
+        "mixing_share": 0.0,
     }
     if cw_pumps > 0 and cooling_kw > 0:
         cw_flow = heat_flow_kw_per_k(cw_pumps * settings.CW_PUMP_FLOW_M3_PER_H)

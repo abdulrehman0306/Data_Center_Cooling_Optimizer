@@ -82,7 +82,7 @@ def plant_values(system):
             "chiller_inlet": rounded(plant.chiller_inlet_c),
             "tower_supply": rounded(plant.tower_water_c),
             "condenser_in": rounded(plant.condenser_in_c),
-            "tower_return": rounded(plant.tower_return_c),
+            "tower_return": rounded(plant.condenser_out_c),
         },
         "flow_m3_per_h": {"chw": rounded(plant.chw_flow, 0), "cw": rounded(plant.cw_flow, 0)},
         "chw_setpoint_c": rounded(outputs.fChwSetpointC),

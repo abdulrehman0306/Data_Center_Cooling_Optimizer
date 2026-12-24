@@ -11,18 +11,22 @@ UNITS_ON_DUTY = 2
 # Limits for the setpoints from Python
 CHW_SETPOINT_MIN_C = 8.0
 CHW_SETPOINT_MAX_C = 16.0
+INLET_SETPOINT_MIN_C = 24.0
+INLET_SETPOINT_MAX_C = 26.0
 TANK_FLOW_MAX_M3H = 60.0
 TANK_EMPTY_PERCENT = 5.0
 TANK_FULL_PERCENT = 95.0
 
 # New setpoints are reached as a ramp, because the plant is slow
 SETPOINT_RAMP_K_PER_MIN = 0.5
+INLET_RAMP_K_PER_MIN = 0.2
 TANK_RAMP_M3H_PER_MIN = 6.0
 # The setpoint does not fall further while the water is this much warmer
 SETPOINT_HOLD_K = 1.0
 
 # Used when the optimizer is not there
 CHW_SETPOINT_SAFE_C = 10.0
+INLET_SETPOINT_SAFE_C = 25.0
 HEARTBEAT_TIMEOUT_S = 60.0
 
 # Staging of the chillers by load
@@ -45,6 +49,14 @@ FLOW_LOST_S = 5.0
 CHILLER_FEEDBACK_S = 30.0
 CHILLER_AFTER_RUN_S = 30.0
 
+# Condenser water. Too cold water can stop the refrigerant flow in a chiller.
+CONDENSER_MIN_C = 18.3
+CONDENSER_SETPOINT_C = 18.8     # for the mixing valve
+MIXING_VALVE_MAX = 95.0         # percent, some water must reach the tower
+# Below the minimum. After a start with cold water some minutes are normal.
+CONDENSER_ALARM_S = 300.0       # alarm, and no more free cooling
+CONDENSER_TRIP_S = 900.0        # the chiller stops
+
 # Pumps and fan
 PUMP_FEEDBACK_S = 3.0
 CW_PUMP_AFTER_RUN_S = 60.0
@@ -55,7 +67,6 @@ FREE_COOLING_OPEN_K = 1.0
 FREE_COOLING_READY_K = 0.5
 
 # Control loops
-INLET_SETPOINT_C = 25.0
 TOWER_SETPOINT_C = 20.0
 PUMP_SPEED_MIN = 30.0
 # Speed for each open chiller valve, so that all chillers get enough water:
@@ -65,4 +76,4 @@ FAN_SPEED_MIN = 20.0
 
 # Alarms
 INLET_ALARM_C = 27.0
-ALARM_COUNT = 15
+ALARM_COUNT = 16

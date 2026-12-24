@@ -28,7 +28,7 @@ CASES = {
     "hall fans 25 kW": ("settings", "HALL_FAN_POWER_KW", 25.0),
     "hall fans 80 kW": ("settings", "HALL_FAN_POWER_KW", 80.0),
     "chiller COP 5.5": ("chiller", "REFERENCE_COP", 5.5),
-    # A mixing valve keeps the water of the chiller at this temperature or above.
+    # Simple estimate. The mixing valve itself is calculated in stage12_report.py.
     "condenser water at least 18.3 C": ("chiller", "CONDENSER_TEMP_MIN_C", 18.3),
     "other loads 5 %": ("settings", "UPS_LOSS_SHARE", 0.02),
     "other loads 12 %": ("settings", "UPS_LOSS_SHARE", 0.09),
@@ -39,6 +39,7 @@ def run_case(name):
     """Year results of one case. Runs in its own process."""
     # The plant files read some settings while they are imported. So the value is
     # changed first, and each case gets a fresh process.
+    settings.CONDENSER_SETPOINT_C = None    # this table is for the plant without the mixing valve
     if CASES[name]:
         file, value_name, value = CASES[name]
         if file == "chiller":

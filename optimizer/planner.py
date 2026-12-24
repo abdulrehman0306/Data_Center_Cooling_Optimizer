@@ -219,7 +219,8 @@ class Planner:
             weights /= weights.sum()
             plan.tank_flow[t] = (weights @ TANK_FLOWS_M3_PER_H).sum()
             plan.supply_c[t] = (weights * SUPPLY_TEMPS_C[best_supply[t]]).sum()
-            plan.inlet_setpoint_c[t] = (weights * INLET_SETPOINTS_C[best_inlet[t]]).sum()
+            # Rounded, because the weights add up to 1 only within the computer's accuracy.
+            plan.inlet_setpoint_c[t] = (weights * INLET_SETPOINTS_C[best_inlet[t]]).sum().round(9)
             plan.power_kw[t] = (weights * best_power[t]).sum()
             plan.tank_m3[t] = m.tank_m3[t].value
         return plan

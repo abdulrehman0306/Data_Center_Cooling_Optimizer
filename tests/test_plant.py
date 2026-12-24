@@ -39,6 +39,30 @@ def test_chiller_reaches_reference_cop_at_reference_point():
     assert capacity / power == pytest.approx(6.74, rel=0.04)
 
 
+def test_mixing_valve_by_hand():
+    # What enters the condensers is a mix of warm outlet water and tower side water.
+    r = plant_step(1000, 8.0, 13.0, 1, True)
+    flow = heat_flow_kw_per_k(300)
+    tower_side_c = r["tower_water_c"] + r["free_cooling_kw"] / (flow * (1 - r["mixing_share"]))
+    outlet_c = r["condenser_in_c"] + (r["chiller_cooling_kw"] + r["chiller_power_kw"]) / flow
+    mixed_c = r["mixing_share"] * outlet_c + (1 - r["mixing_share"]) * tower_side_c
+    assert tower_side_c < settings.CONDENSER_MIN_C
+    assert 0 < r["mixing_share"] < settings.MIXING_VALVE_MAX_SHARE
+    assert mixed_c == pytest.approx(settings.CONDENSER_SETPOINT_C, abs=0.01)
+    assert r["condenser_in_c"] == settings.CONDENSER_SETPOINT_C
+
+
+def test_mixing_valve_costs_free_cooling_and_only_acts_when_needed(monkeypatch):
+    cold, warm = (1000, 8.0, 13.0, 1, True), (1000, 18.0, 10.0, 2, False)
+    with_valve, warm_with_valve = plant_step(*cold), plant_step(*warm)
+    monkeypatch.setattr(settings, "CONDENSER_SETPOINT_C", None)
+    without, warm_without = plant_step(*cold), plant_step(*warm)
+    assert without["condenser_in_c"] < settings.CONDENSER_MIN_C
+    assert with_valve["free_cooling_kw"] < without["free_cooling_kw"]
+    assert with_valve["cooling_power_kw"] > without["cooling_power_kw"]
+    assert warm_with_valve == warm_without
+
+
 def test_chiller_efficiency_stays_constant_above_the_published_range():
     assert chiller.chiller_power_kw(500, 18, 20) == chiller.chiller_power_kw(500, 12.78, 20)
 
@@ -107,7 +131,8 @@ def test_all_heat_ends_up_in_the_tower(wet_bulb, supply, chillers, free_cooling)
 
     # The tower model alone must reject the same heat at these temperatures.
     pumps = 2 if free_cooling else chillers
-    flow = heat_flow_kw_per_k(pumps * settings.CW_PUMP_FLOW_M3_PER_H)
+    # The mixing valve keeps a part of the water away from the tower.
+    flow = heat_flow_kw_per_k(pumps * settings.CW_PUMP_FLOW_M3_PER_H) * (1 - r["mixing_share"])
     water_in = r["tower_water_c"] + r["rejected_kw"] / flow
     tower_heat = tower.tower_heat_kw(water_in, wet_bulb, flow, r["fan_speed"], tower.TOWER_UA_KW_PER_K)
     assert tower_heat == pytest.approx(heat_in, rel=0.001)

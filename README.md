@@ -12,7 +12,7 @@ A chiller trips on a hot afternoon and the PLC starts the next one. Recorded wit
 
 | | |
 |---|---|
-| Cooling energy for one year | **1271 MWh** instead of 1864 MWh with fixed setpoints (31.8 % less) |
+| Cooling energy for one year | **1278 MWh** instead of 1864 MWh with fixed setpoints (31.4 % less) |
 | Part that comes from planning ahead | **4.2 %** less than a simple rule that also uses free cooling well |
 | Yearly PUE | **1.227** instead of 1.296 |
 | Total energy of the site, with extra server power in warm air | **5.2 %** less, see [below](#total-energy-not-only-pue) |
@@ -76,6 +76,7 @@ Measured or published:
 - Wet-bulb formulas: World Meteorological Organization, Guide to Instruments and Methods of Observation (WMO-No. 8).
 - Chiller curves: EnergyPlus data set [Chillers.idf](https://github.com/NREL/EnergyPlus/blob/develop/datasets/Chillers.idf), entry "ElectricEIRChiller McQuay WSC 816kW/6.74COP/Vanes" (CoolTools project, curves from data collected 1991 to 2001). Formulas: EnergyPlus Engineering Reference, [Chillers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/chillers.html).
 - Cooling tower: Merkel's theory as described in the EnergyPlus Engineering Reference, [Cooling Towers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/cooling-towers-and-evaporative-fluid-coolers.html). Influence of water and air flow: Braun, Klein, Mitchell, [Effectiveness Models for Cooling Towers and Cooling Coils](https://www.osti.gov/biblio/5770692), ASHRAE Transactions, 1989, with the typical exponent -0.6.
+- Minimum condenser water temperature of 18.3 °C (65 °F): this is the default target of the tower bypass valve in the manual of the same chiller type, [Centrifugal Water Chillers, IOM 1274-3](https://www.manualslib.com/manual/3171444/Daikin-Wsc.html?page=53). The chiller data set gives no minimum for operation. That a chiller with such a limit needs a bypass valve is also in [Optimizing Centrifugal Chiller Systems](https://www.achrnews.com/articles/158905-optimizing-centrifugal-chiller-systems), 2017.
 - Server inlet limit: ASHRAE TC 9.9, Thermal Guidelines for Data Processing Environments, fifth edition, 2021 (recommended 18 to 27 °C for classes A1 to A4).
 - Extra server power in warm air: 0.35 to 0.5 % of the IT power per °C, from Vlad C. Coroamă, [Temperature Optimisation in Data Centres](https://arxiv.org/abs/2509.26163), report for the Swiss Federal Office of Energy, 2025. The starting point of 24 °C is from [Data Center Operating Temperature: The Sweet Spot](https://i.dell.com/sites/content/business/solutions/whitepapers/en/Documents/data-center-operating-temperature-white-paper.pdf), white paper, 2011. This is a published range used for an assumed hall, not a measurement of this hall. The two sources do not fit together in every point, see [notes of stage 10](docs/stages.md#stage-10-total-energy-with-the-servers-own-fans).
 - Why a low PUE can mislead: [How to Balance Ambient Data Center Setpoints with IT Equipment Energy Use](https://www.energystar.gov/products/ask-the-experts/how-balance-ambient-data-center-setpoints-it-equipment-energy-use), ENERGY STAR, 2024.
@@ -96,7 +97,7 @@ Assumed, because no public data was found:
 
 **Baseline.** Fixed 10 °C chilled water, chillers switched by load, free cooling only below -2 °C. Two more controls are used for a fair comparison: fixed 12 °C, and a simple rule where free cooling does a part of the work and a chiller the rest.
 
-**PLC program.** One function block for each kind of equipment. A chiller starts only when both water flows are proven. A trip stays until the operator resets it, and the reset does not work while the fault is still there.
+**PLC program.** One function block for each kind of equipment. A chiller starts only when both water flows are proven. A mixing valve keeps its condenser water at 18.3 °C or above. A trip stays until the operator resets it, and the reset does not work while the fault is still there.
 
 **Optimizer.** This is model predictive control (MPC): plan 24 hours, use only the first 15 minutes, then plan again with new measurements. It chooses the water temperature, the number of chillers, free cooling and the use of the tank so that the least energy is needed. The model is written in Pyomo and solved with HiGHS.
 
@@ -106,7 +107,7 @@ The details, checks and mistakes found on the way are in the [notes of each stag
 
 ### One year
 
-Same weather (2025), IT load, plant and server inlet limit for all.
+Same weather (2025), IT load, plant and server inlet limit for all. The tables up to [the condenser water minimum](#what-does-the-condenser-water-minimum-cost) are for a plant without a mixing valve, where the chillers sometimes get colder water than a real one should have.
 
 | | Cooling energy | Yearly PUE | Hours without chiller |
 |---|---|---|---|
@@ -215,13 +216,37 @@ The saving of the simple rule stays between 17.5 and 33.9 %. The size of the coo
 
 The baseline is strict: it uses free cooling only below -2 °C outdoor temperature. A site that already uses more free cooling would save less.
 
+### What does the condenser water minimum cost?
+
+A chiller can fail when its condenser water is too cold. This happens when free cooling and a chiller run together: the tower then makes the water as cold as possible. A mixing valve sends a part of the warm water from the condenser outlet back to the inlet, so that the chiller gets at least 18.3 °C. This part does not flow through the tower and the free cooling heat exchanger, so there is less free cooling.
+
+The year with and without the valve, with 0.425 % extra server power per °C:
+
+| | Chiller water below 18.3 °C, without valve | Cooling energy without / with valve | Extra cooling energy | Extra total energy |
+|---|---|---|---|---|
+| Baseline, 10 °C | 0 h | 1867 / 1867 MWh | 0 | 0 |
+| Simple rule, 12 °C | 3326 h | 1334 / 1357 MWh | 22.8 MWh (1.7 %) | 22.8 MWh (0.21 %) |
+| Optimizer, fixed 25 °C | 2059 h | 1277 / 1284 MWh | 6.6 MWh (0.5 %) | 6.7 MWh (0.06 %) |
+| Optimizer for lowest PUE | 890 h | 1198 / 1201 MWh | 2.6 MWh (0.2 %) | 2.6 MWh (0.02 %) |
+| Optimizer for lowest total energy | 882 h | 1206 / 1207 MWh | 1.9 MWh (0.2 %) | 2.2 MWh (0.02 %) |
+
+![Cost of the minimum condenser water temperature](results/stage12/cost_of_the_minimum.png)
+
+With the valve the chillers never get water below 18.8 °C, which is the setpoint of the valve. The optimizer pays less than the simple rule, because it knows the valve and runs without a chiller in more hours. The last two values are as small as the accuracy of the plan (about 2.5 MWh in a year), so they only say that the cost is very small. The baseline pays nothing: it never runs free cooling and a chiller together.
+
+Without extra server power, as in the first table, the optimizer needs 1278 instead of 1271 MWh. That is 31.4 % less than the baseline, instead of 31.8 %.
+
+The valve was also tested on the PLC program in TwinCAT. Right: the valve is stuck. After five minutes below the minimum the PLC stops free cooling and the water gets warm again before a chiller trips.
+
+![Mixing valve on the PLC](results/stage12/mixing_valve.png)
+
 ### When something fails
 
 All five scenarios ran with TwinCAT. No limit was broken.
 
 | Scenario | What happened | Highest server inlet |
 |---|---|---|
-| Chiller trip, hot afternoon | next chiller runs after 26 s, water stable again after 805 s | 25.1 °C |
+| Chiller trip, hot afternoon | next chiller runs after 26 s, water stable again after 807 s | 25.1 °C |
 | Pump trip, hot afternoon | standby pump gets its start command after 2 s | 25.1 °C |
 | Heatwave day | second chiller started 4 times as planned | 25.4 °C |
 | Optimizer stops for one hour | PLC goes on alone with safe setpoints | 25.1 °C |
@@ -239,18 +264,18 @@ All five scenarios ran with TwinCAT. No limit was broken.
 - The year results use a steady state model and the Python copy of the PLC limits. Four days were also calculated with the live plant model, and both differed by at most 1.2 %.
 - The margin of 1 K and the start costs in the optimizer were chosen with a few days of the same year that is reported. There is no second weather year as an independent test.
 - The server hall has one mixed air temperature, no hot spots.
-- Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller. In the optimizer year the water was below 16 °C in 29 of these hours, and below 18.3 °C in 2071. A mixing valve that keeps 18.3 °C would cost little (table above). Without such a valve the effect would be larger, and this was not calculated.
+- The minimum of 18.3 °C is a default value from a manual, not a limit given for this chiller data. The times for alarm (5 minutes) and trip (15 minutes) are assumptions. The mixing valve has no pump of its own, and another pipe layout would give another cost.
+- If the mixing valve is stuck in frost, below about 3 °C wet-bulb temperature, one or two chillers still trip before the water is warm enough. The standby chiller, or free cooling alone, then cools the hall.
+- The PLC does not notice a wrong condenser water sensor. In a test with a sensor that always showed too cold water, all chillers tripped and the hall reached 38.5 °C.
 - The chiller curves are used outside their published range when the chilled water is warmer than 12.8 °C.
 - The extra power of the servers in warm air is a published range, not a measurement of this hall. The model does not include that faster server fans also move more air. The tables of assumptions, the scenarios and the dashboard are still without this extra power.
-- The PLC holds the server inlet at a fixed 25 °C. The inlet between 24 and 26 °C exists only in the year calculation, not in TwinCAT or in the dashboard.
-- Sensors never fail, and only one fault at a time was tested. The tower fan has no standby.
+- The PLC accepts a server inlet setpoint between 24 and 26 °C from the optimizer. The scenarios and the dashboard still use the fixed 25 °C.
+- In the scenarios sensors never fail, and only one fault at a time was tested. The tower fan has no standby.
 - Water use of the cooling tower is not calculated.
 
 ## Next steps
 
-- Give the PLC a setpoint for the server inlet, with limits and a safe value, so that the optimizer can change it.
 - Test the same settings with a second weather year.
-- Add the minimum condenser water temperature of a real chiller.
 - Detect broken sensors in the PLC.
 - Use electricity prices as a second goal, so that the tank also saves cost.
 - Run the PLC program on a real-time runtime and measure the cycle times.

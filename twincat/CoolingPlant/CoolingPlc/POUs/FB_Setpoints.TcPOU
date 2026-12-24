@@ -16,6 +16,7 @@ VAR_OUTPUT
     bLinkOk             : BOOL;
     bLimited            : BOOL;     // a value was outside the limits
     fChwSetpointC       : LREAL := GVL_Limits.CHW_SETPOINT_SAFE_C;
+    fInletSetpointC     : LREAL := GVL_Limits.INLET_SETPOINT_SAFE_C;
     fTankFlowM3h        : LREAL;
     nChillers           : INT;
     bFreeCooling        : BOOL;
@@ -25,8 +26,10 @@ VAR
     fSilentS            : LREAL := GVL_Limits.HEARTBEAT_TIMEOUT_S;  // no link at power-up
     bValid              : BOOL;
     fTargetC            : LREAL;
+    fTargetInletC       : LREAL;
     fTargetFlow         : LREAL;
     fMaxChangeC         : LREAL;
+    fMaxChangeInletC    : LREAL;
     fMaxChangeFlow      : LREAL;
     nRequested          : INT;
 END_VAR
@@ -44,6 +47,7 @@ bLinkOk := fSilentS < GVL_Limits.HEARTBEAT_TIMEOUT_S;
 
 // "Not a number" is the only value that is not equal to itself.
 bValid := stOptimizer.fChwSetpointC = stOptimizer.fChwSetpointC
+    AND stOptimizer.fInletSetpointC = stOptimizer.fInletSetpointC
     AND stOptimizer.fTankFlowM3h = stOptimizer.fTankFlowM3h;
 
 IF NOT bEnable THEN
@@ -56,10 +60,12 @@ END_IF
 
 IF nMode = 2 THEN
     fTargetC := LIMIT(GVL_Limits.CHW_SETPOINT_MIN_C, stOptimizer.fChwSetpointC, GVL_Limits.CHW_SETPOINT_MAX_C);
+    fTargetInletC := LIMIT(GVL_Limits.INLET_SETPOINT_MIN_C, stOptimizer.fInletSetpointC, GVL_Limits.INLET_SETPOINT_MAX_C);
     fTargetFlow := LIMIT(-GVL_Limits.TANK_FLOW_MAX_M3H, stOptimizer.fTankFlowM3h, GVL_Limits.TANK_FLOW_MAX_M3H);
     nRequested := LIMIT(0, stOptimizer.nChillers, GVL_Limits.UNITS_ON_DUTY);
     bFreeCooling := stOptimizer.bFreeCooling;
     bLimited := fTargetC <> stOptimizer.fChwSetpointC
+        OR fTargetInletC <> stOptimizer.fInletSetpointC
         OR fTargetFlow <> stOptimizer.fTankFlowM3h
         OR nRequested <> stOptimizer.nChillers;
 
@@ -73,12 +79,14 @@ IF nMode = 2 THEN
 
     // Ramps. A jump would leave the servers warm until pumps and tower follow.
     fMaxChangeC := GVL_Limits.SETPOINT_RAMP_K_PER_MIN * fStepS / 60.0;
+    fMaxChangeInletC := GVL_Limits.INLET_RAMP_K_PER_MIN * fStepS / 60.0;
     fMaxChangeFlow := GVL_Limits.TANK_RAMP_M3H_PER_MIN * fStepS / 60.0;
     // The setpoint waits when the water cannot follow it down. Otherwise FB_Staging
     // would take this for weak cooling and add a chiller.
     IF fTargetC > fChwSetpointC OR fChwSupplyC <= fChwSetpointC + GVL_Limits.SETPOINT_HOLD_K THEN
         fChwSetpointC := fChwSetpointC + LIMIT(-fMaxChangeC, fTargetC - fChwSetpointC, fMaxChangeC);
     END_IF
+    fInletSetpointC := fInletSetpointC + LIMIT(-fMaxChangeInletC, fTargetInletC - fInletSetpointC, fMaxChangeInletC);
     fTankFlowM3h := fTankFlowM3h + LIMIT(-fMaxChangeFlow, fTargetFlow - fTankFlowM3h, fMaxChangeFlow);
 
     // More chillers at once. Fewer only when the tank flow is reached, because until
@@ -89,6 +97,7 @@ IF nMode = 2 THEN
 ELSE
     // Safe values that work on every day of the year.
     fChwSetpointC := GVL_Limits.CHW_SETPOINT_SAFE_C;
+    fInletSetpointC := GVL_Limits.INLET_SETPOINT_SAFE_C;
     fTankFlowM3h := 0.0;
     nChillers := GVL_Limits.UNITS_ON_DUTY;
     bFreeCooling := FALSE;

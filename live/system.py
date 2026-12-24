@@ -65,8 +65,10 @@ class LiveSystem:
             # The PLC did something else in the meantime, so start from that.
             chillers, free_cooling = loop.status.nChillersNeeded, loop.outputs.bFreeCoolingValve
         supply_c = loop.outputs.fChwSetpointC or settings.BASELINE_CHW_SUPPLY_C
-        plan = self.planner.plan(wet_bulbs, loads, loop.plant.tank, chillers, free_cooling, supply_c)
+        inlet_c = loop.outputs.fInletSetpointC or settings.SERVER_INLET_SETPOINT_C
+        plan = self.planner.plan(wet_bulbs, loads, loop.plant.tank, chillers, free_cooling, supply_c, inlet_c)
         loop.optimizer.fChwSetpointC = plan.supply_c[0]
+        loop.optimizer.fInletSetpointC = plan.inlet_setpoint_c[0]
         loop.optimizer.nChillers = int(plan.chillers[0])
         loop.optimizer.bFreeCooling = bool(plan.free_cooling[0])
         loop.optimizer.fTankFlowM3h = plan.tank_flow[0]
@@ -107,7 +109,10 @@ class LiveSystem:
             "server_inlet_c": plant.server_inlet_c,
             "chw_supply_c": plant.chw_supply_c,
             "chw_setpoint_c": outputs.fChwSetpointC,
+            "inlet_setpoint_c": outputs.fInletSetpointC,
             "tower_water_c": plant.tower_water_c,
+            "condenser_in_c": plant.condenser_in_c,
+            "mixing_valve_percent": outputs.fMixingValve,
             "chiller_cooling_kw": plant.chiller_cooling_kw,
             "free_cooling_kw": plant.free_cooling_kw,
             "chillers_running": len(self.loop.chillers_running()),

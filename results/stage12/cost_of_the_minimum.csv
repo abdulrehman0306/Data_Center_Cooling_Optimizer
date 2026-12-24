@@ -1,0 +1,7 @@
+control,cooling_mwh,chiller_mwh,server_fan_extra_mwh,total_mwh,yearly_pue,highest_server_inlet_c,largest_missing_cooling_kw,free_cooling_heat_mwh,hours_without_chiller,hours_with_chiller,hours_chiller_water_below_minimum,lowest_condenser_water_c,hours_mixing_valve_open,highest_mixing_share,cooling_percent,total_percent
+baseline_10c,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0
+simple_rule_12c,22.7765,22.7765,0.0,22.7765,0.0026,0.0,0.0,-95.9399,0.0,-10.0,-3326.0,4.7409,3728.0,0.6236,1.7075,0.2129
+server_fans_middle,6.5921,6.743,0.1261,6.7284,0.0008,0.0,0.0,-33.2455,95.25,-95.25,-2058.75,4.1615,2456.25,0.6126,0.5162,0.0632
+lowest_cooling_middle,2.5944,2.8924,0.0028,2.5974,0.0003,0.0,-0.3794,-18.139,21.0,-21.25,-890.0,4.0525,1421.75,0.5672,0.2165,0.0245
+lowest_total_middle,1.9458,2.2689,0.1935,2.1548,0.0002,0.0,-0.4558,-13.9157,31.75,-31.75,-881.5,4.1717,1406.5,0.5676,0.1614,0.0203
+forecast_error,6.5088,6.779,0.0,6.5088,0.0008,0.0,0.0,-35.0468,93.75,-93.75,-2071.25,4.1857,2468.0,0.6147,0.5119,0.0614

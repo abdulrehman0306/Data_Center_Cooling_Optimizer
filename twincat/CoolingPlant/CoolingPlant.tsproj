@@ -10,7 +10,7 @@
 		</System>
 		<Plc>
 			<Project GUID="{D0CB11FD-4686-4955-B4BA-59CA4A81C862}" Name="CoolingPlc" PrjFilePath="CoolingPlc\CoolingPlc.plcproj" TmcFilePath="CoolingPlc\CoolingPlc.tmc" ReloadTmc="true" AmsPort="851" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{7499475A-E31C-5A43-1F96-9FE12CA3E85A}" TmcPath="CoolingPlc\CoolingPlc.tmc">
+				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{CF1F0093-88AF-8041-1D4F-A3DD524ABCA1}" TmcPath="CoolingPlc\CoolingPlc.tmc">
 					<Name>CoolingPlc Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
 					<Contexts>

@@ -7,6 +7,7 @@ TYPE ST_OptimizerSetpoints :
 STRUCT
     fChwSetpointC       : LREAL;    // chilled water supply temperature
     fTankFlowM3h        : LREAL;    // positive = charge, negative = discharge
+    fInletSetpointC     : LREAL;    // server inlet temperature
     nHeartbeat          : UDINT;    // must keep changing
     nChillers           : INT;
     bFreeCooling        : BOOL;
