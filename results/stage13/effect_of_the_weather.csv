@@ -1,0 +1,5 @@
+control,cooling_2025_mwh,cooling_2024_mwh,expected_2024_from_weather_mwh
+baseline_10c,1867.442,1889.691,1893.777
+simple_rule_25c,1356.655,1428.156,1430.555
+server_fans,1283.536,1348.631,1345.681
+lowest_total,1207.486,1265.605,1266.045

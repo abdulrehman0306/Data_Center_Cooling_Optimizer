@@ -143,24 +143,30 @@ for _case, _sensitivity in settings.SERVER_FAN_SENSITIVITY_PER_K.items():
 WARM_UP_DAYS = 2
 
 
-def run_month(scenario, month):
+def runs_folder(weather_year):
+    """Folder of the optimizer years for one weather year."""
+    return RUNS if weather_year == settings.WEATHER_YEAR else RUNS / str(weather_year)
+
+
+def run_month(scenario, month, weather_year=settings.WEATHER_YEAR):
     """Simulate one month and store it, so that a stopped run can be continued.
 
     The months are independent, so several can be calculated at the same time.
     Each one starts two days earlier, because the tank level and the running
     chillers at its start are not known. These two days are not counted.
     """
-    file = RUNS / f"{scenario}_{month:02d}.csv.gz"
+    folder = runs_folder(weather_year)
+    file = folder / f"{scenario}_{month:02d}.csv.gz"
     if file.exists():
         return
-    year = year_inputs()
-    first = max(pd.Timestamp(2025, month, 1, tz="UTC") - pd.Timedelta(days=WARM_UP_DAYS), year.index[0])
+    year = year_inputs(weather_year=weather_year)
+    first = max(pd.Timestamp(weather_year, month, 1, tz="UTC") - pd.Timedelta(days=WARM_UP_DAYS), year.index[0])
     in_month = year.index.month == month
     last = year.index[in_month][-1]
     inputs = year.loc[first:last + pd.Timedelta(days=1)]
     result = run_optimizer(inputs, seed=settings.FORECAST_SEED + month,
                            steps=len(year.loc[first:last]), **SCENARIOS[scenario])
-    RUNS.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     result[result.index.month == month].round(5).to_csv(file)
 
 
@@ -173,9 +179,12 @@ def load_year(scenario, folder=RUNS):
 def main():
     """Calculate the scenarios named in the command line, or all.
 
+    A year in the command line, for example 2024, takes the weather of that year.
     Files that exist are kept: delete them after a change.
     """
-    tasks = [(scenario, month) for scenario in sys.argv[1:] or SCENARIOS for month in range(1, 13)]
+    years = [int(word) for word in sys.argv[1:] if word.isdigit()] or [settings.WEATHER_YEAR]
+    scenarios = [word for word in sys.argv[1:] if not word.isdigit()] or list(SCENARIOS)
+    tasks = [(scenario, month, year) for year in years for scenario in scenarios for month in range(1, 13)]
     with ProcessPoolExecutor(max_workers=3) as pool:
         for task in [pool.submit(run_month, *t) for t in tasks]:
             task.result()

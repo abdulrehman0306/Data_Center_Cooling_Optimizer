@@ -1,0 +1,7 @@
+time_s,message
+60,FAULT: a running chiller fails
+61,Alarm on: chiller 1 tripped
+61,Chiller 1: TRIPPED
+62,Chiller 2: waits for water flow
+76,Chiller 2: starting
+86,Chiller 2: running

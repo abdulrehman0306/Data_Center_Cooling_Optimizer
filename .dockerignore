@@ -6,6 +6,7 @@
 .claude
 data/raw
 data/optimizer_runs
+data/optimizer_runs_condenser_minimum
 data/power_table.npz
 results/stage7/copy
 twincat/**/_Boot

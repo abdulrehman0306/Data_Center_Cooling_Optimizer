@@ -23,9 +23,9 @@ FOLLOWS_OPTIMIZER = 2       # nMode of the PLC
 
 class LiveSystem:
     def __init__(self, control, start, planner=None):
-        """start: UTC time in the weather year, for example "2025-08-14 10:00"."""
+        """start: UTC time in a prepared weather year, for example "2025-08-14 10:00"."""
         self.start = pd.Timestamp(start, tz="UTC")
-        self.inputs = year_inputs().loc[self.start:]
+        self.inputs = year_inputs(weather_year=self.start.year).loc[self.start:]
         self.input_times_s = np.arange(len(self.inputs)) * PLAN_EVERY_S
         self.planner = planner or Planner()
         self.forecast = Forecast(self.inputs, with_error=True)

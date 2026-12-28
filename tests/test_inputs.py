@@ -12,13 +12,18 @@ from inputs.weather import load_weather
 from inputs.wet_bulb import wet_bulb_c
 
 
-@pytest.fixture(scope="module")
-def weather():
-    return load_weather()
+HOURS = {2025: 8760, 2024: 8784}      # 2024 has a 29 February
+
+
+@pytest.fixture(scope="module", params=HOURS)
+def weather(request):
+    return load_weather(request.param)
 
 
 def test_weather_year_is_complete(weather):
-    assert len(weather) == 8760
+    year = weather.index[0].year
+    assert len(weather) == HOURS[year]
+    assert weather.index[-1] == pd.Timestamp(f"{year}-12-31 23:00", tz="UTC")
     assert weather.index.is_unique
     assert not weather.isna().any().any()
     assert (weather.index.to_series().diff().dropna() == pd.Timedelta(hours=1)).all()

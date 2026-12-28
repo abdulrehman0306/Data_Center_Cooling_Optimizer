@@ -72,7 +72,7 @@ TwinCAT runs here as Usermode Runtime. It runs the same PLC code, but it is not 
 
 Measured or published:
 
-- Weather: Deutscher Wetterdienst (DWD), [Climate Data Center](https://opendata.dwd.de/climate_environment/CDC/), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: gaps filled and wet-bulb temperature added, see [notes of stage 2](docs/stages.md#stage-2-weather-and-it-load).
+- Weather: Deutscher Wetterdienst (DWD), [Climate Data Center](https://opendata.dwd.de/climate_environment/CDC/), licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Station Frankfurt/Main, years 2024 and 2025. Changes: gaps filled and wet-bulb temperature added, see [notes of stage 2](docs/stages.md#stage-2-weather-and-it-load).
 - Wet-bulb formulas: World Meteorological Organization, Guide to Instruments and Methods of Observation (WMO-No. 8).
 - Chiller curves: EnergyPlus data set [Chillers.idf](https://github.com/NREL/EnergyPlus/blob/develop/datasets/Chillers.idf), entry "ElectricEIRChiller McQuay WSC 816kW/6.74COP/Vanes" (CoolTools project, curves from data collected 1991 to 2001). Formulas: EnergyPlus Engineering Reference, [Chillers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/chillers.html).
 - Cooling tower: Merkel's theory as described in the EnergyPlus Engineering Reference, [Cooling Towers](https://bigladdersoftware.com/epx/docs/24-1/engineering-reference/cooling-towers-and-evaporative-fluid-coolers.html). Influence of water and air flow: Braun, Klein, Mitchell, [Effectiveness Models for Cooling Towers and Cooling Coils](https://www.osti.gov/biblio/5770692), ASHRAE Transactions, 1989, with the typical exponent -0.6.
@@ -107,7 +107,7 @@ The details, checks and mistakes found on the way are in the [notes of each stag
 
 ### One year
 
-Same weather (2025), IT load, plant and server inlet limit for all. The tables up to [the condenser water minimum](#what-does-the-condenser-water-minimum-cost) are for a plant without a mixing valve, where the chillers sometimes get colder water than a real one should have.
+Same weather (2025, a second year is [below](#the-same-settings-in-a-second-weather-year)), IT load, plant and server inlet limit for all. The tables up to [the condenser water minimum](#what-does-the-condenser-water-minimum-cost) are for a plant without a mixing valve, where the chillers sometimes get colder water than a real one should have.
 
 | | Cooling energy | Yearly PUE | Hours without chiller |
 |---|---|---|---|
@@ -240,6 +240,36 @@ The valve was also tested on the PLC program in TwinCAT. Right: the valve is stu
 
 ![Mixing valve on the PLC](results/stage12/mixing_valve.png)
 
+### The same settings in a second weather year
+
+The margin and the start costs of the optimizer were chosen with days of 2025, the same year that is reported above. A control can look good only because it was tuned on the year that is used to judge it. So everything was calculated again with the weather of 2024, which was never used before. No setting was changed.
+
+Both years with the mixing valve and 0.425 % extra server power per °C. The first number is 2024, the second 2025:
+
+| | Cooling energy | Cooling saved | Total energy saved | PUE | No chiller |
+|---|---|---|---|---|---|
+| Baseline, fixed 10 °C | 1890 / 1867 MWh | | | 1.297 / 1.295 | 306 / 354.5 h |
+| Baseline, fixed 12 °C | 1812 / 1781 MWh | 4.1 % / 4.6 % | 0.7 % / 0.8 % | 1.288 / 1.285 | 617 / 731 h |
+| Simple rule, 12 °C | 1428 / 1357 MWh | 24.4 % / 27.4 % | 4.1 % / 4.5 % | 1.244 / 1.236 | 1549 / 2107 h |
+| Optimizer, fixed 25 °C | 1349 / 1284 MWh | 28.6 % / 31.3 % | 4.8 % / 5.2 % | 1.235 / 1.228 | 2904 / 3346 h |
+| Optimizer for lowest PUE | 1261 / 1201 MWh | 33.3 % / 35.7 % | 5.2 % / 5.6 % | 1.224 / 1.218 | 3478 / 3858 h |
+| Optimizer for lowest total energy | 1266 / 1207 MWh | 33.0 % / 35.3 % | 5.3 % / 5.6 % | 1.225 / 1.219 | 3482 / 3862 h |
+
+![Both weather years](results/stage13/both_years.png)
+
+**The results hold in the second year, but the simple rule and the optimizer save 2 to 3 percentage points less cooling energy.** The order of the controls in the table is the same, also with the low and high value of the extra server power:
+
+- The optimizer for lowest total energy needs 11.4 % less cooling energy than the simple rule in 2024, and 11.0 % less in 2025. So this advantage does not come from tuning on 2025.
+- Planning for the lowest PUE needs 0.04 to 0.09 % more total energy than planning for the lowest total energy in 2024, and 0.04 to 0.10 % in 2025.
+
+The reason for the smaller savings is the weather. The mean wet-bulb temperature was 9.65 °C in 2024 and 8.71 °C in 2025. February, March and May were 2 to 5 °C warmer. So there were fewer hours for free cooling: the optimizer for lowest total energy ran 380 hours less without a chiller.
+
+![Why the years differ](results/stage13/why_the_years_differ.png)
+
+At the same wet-bulb temperature the plant needs nearly the same power in both years (right). To check this, the power of 2025 at each temperature was combined with the hours of 2024. This gives 1266 MWh for the optimizer for lowest total energy, and the real run gave 1266 MWh. For the other controls the difference is at most 4.1 MWh.
+
+2024 is a leap year with 24 hours more. This is about 0.3 % of the energy and is not removed from the table.
+
 ### When something fails
 
 All five scenarios ran with TwinCAT. No limit was broken.
@@ -252,6 +282,8 @@ All five scenarios ran with TwinCAT. No limit was broken.
 | Optimizer stops for one hour | PLC goes on alone with safe setpoints | 25.1 °C |
 | Winter night | free cooling only, no chiller | 25.2 °C |
 
+With the weather of 2024 the five scenarios also stayed within all limits, see [notes of stage 13](docs/stages.md#stage-13-a-second-weather-year).
+
 ![Chiller trip](results/stage7/chiller_trip.png)
 
 ### Dashboard
@@ -262,7 +294,8 @@ All five scenarios ran with TwinCAT. No limit was broken.
 
 - This is a simulated plant, not a real one. The IT load, the plant sizes and the PLC times are assumptions.
 - The year results use a steady state model and the Python copy of the PLC limits. Four days were also calculated with the live plant model, and both differed by at most 1.2 %.
-- The margin of 1 K and the start costs in the optimizer were chosen with a few days of the same year that is reported. There is no second weather year as an independent test.
+- The margin of 1 K and the start costs in the optimizer were chosen with a few days of 2025. The weather of 2024 is an independent test, but both years are from Frankfurt. Other climates were not tested.
+- The table of changed assumptions was calculated only with the weather of 2025.
 - The server hall has one mixed air temperature, no hot spots.
 - The minimum of 18.3 °C is a default value from a manual, not a limit given for this chiller data. The times for alarm (5 minutes) and trip (15 minutes) are assumptions. The mixing valve has no pump of its own, and another pipe layout would give another cost.
 - If the mixing valve is stuck in frost, below about 3 °C wet-bulb temperature, one or two chillers still trip before the water is warm enough. The standby chiller, or free cooling alone, then cools the hall.
@@ -275,7 +308,7 @@ All five scenarios ran with TwinCAT. No limit was broken.
 
 ## Next steps
 
-- Test the same settings with a second weather year.
+- Test the same settings in a colder and a hotter climate.
 - Detect broken sensors in the PLC.
 - Use electricity prices as a second goal, so that the tank also saves cost.
 - Run the PLC program on a real-time runtime and measure the cycle times.

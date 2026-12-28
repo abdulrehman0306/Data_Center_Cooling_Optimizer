@@ -1,0 +1,14 @@
+time_s,message
+60,FAULT: the optimizer program stops
+120,Alarm on: no heartbeat from the optimizer
+120,Chiller 2: waits for water flow
+120,Control: PLC uses its own safe setpoints
+134,Chiller 2: starting
+144,Chiller 2: running
+145,Free cooling valve: closed
+3660,The optimizer program is started again
+3661,Alarm over: no heartbeat from the optimizer
+3661,Chiller 2: stopping
+3661,Control: PLC follows the optimizer
+3661,Free cooling valve: open
+3691,Chiller 2: off

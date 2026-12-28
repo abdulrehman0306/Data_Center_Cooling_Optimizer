@@ -1,21 +1,24 @@
-"""Make one clean weather year from the DWD files.
+"""Make clean weather years from the DWD files.
 
-Run: python -m inputs.prepare_weather   (after inputs.download_weather)
+Run: python -m inputs.prepare_weather         (after inputs.download_weather)
+     python -m inputs.prepare_weather 2024    another year, for the independent test
 """
 
+import sys
 import zipfile
 from pathlib import Path
 
 import pandas as pd
 
 import settings
+from inputs.weather import weather_file
 from inputs.wet_bulb import wet_bulb_c
 
 RAW_FOLDER = Path("data/raw")
 LONGEST_INTERPOLATED_GAP_H = 3
 
 
-def read_dwd(name_start):
+def read_dwd(name_start, year):
     """Read one DWD zip file and return the rows of the weather year (UTC)."""
     zip_path = next(RAW_FOLDER.glob(name_start + "_*.zip"))
     with zipfile.ZipFile(zip_path) as archive:
@@ -25,7 +28,7 @@ def read_dwd(name_start):
             table = pd.read_csv(file, sep=";", skipinitialspace=True, na_values=[-999])
     table.columns = table.columns.str.strip()
     table["time_utc"] = pd.to_datetime(table["MESS_DATUM"].astype(str), format="%Y%m%d%H", utc=True)
-    table = table[table["time_utc"].dt.year == settings.WEATHER_YEAR]
+    table = table[table["time_utc"].dt.year == year]
     return table.set_index("time_utc")
 
 
@@ -54,17 +57,17 @@ def fill_gaps(temp_humidity, second_station):
     return filled
 
 
-def main():
+def main(year):
     hours = pd.date_range(
-        f"{settings.WEATHER_YEAR}-01-01", f"{settings.WEATHER_YEAR}-12-31 23:00", freq="h", tz="UTC"
+        f"{year}-01-01", f"{year}-12-31 23:00", freq="h", tz="UTC"
     )
     names = {"TT_TU": "temp_c", "RF_TU": "humidity_percent"}
-    airport = read_dwd("stundenwerte_TU_01420")[list(names)].rename(columns=names).reindex(hours)
-    westend = read_dwd("stundenwerte_TU_01424")[list(names)].rename(columns=names).reindex(hours)
+    airport = read_dwd("stundenwerte_TU_01420", year)[list(names)].rename(columns=names).reindex(hours)
+    westend = read_dwd("stundenwerte_TU_01424", year)[list(names)].rename(columns=names).reindex(hours)
 
     weather = fill_gaps(airport, westend)
     # Air pressure changes slowly and has little effect on the wet-bulb.
-    pressure = read_dwd("stundenwerte_P0_01420")["P0"].reindex(hours)
+    pressure = read_dwd("stundenwerte_P0_01420", year)["P0"].reindex(hours)
     weather["pressure_hpa"] = pressure.interpolate(method="linear", limit_direction="both")
     weather["wet_bulb_c"] = wet_bulb_c(
         weather["temp_c"], weather["humidity_percent"], weather["pressure_hpa"]
@@ -72,7 +75,7 @@ def main():
 
     weather.index.name = "time_utc"
     columns = ["temp_c", "humidity_percent", "pressure_hpa", "wet_bulb_c", "source"]
-    weather[columns].round(2).to_csv(settings.WEATHER_FILE)
+    weather[columns].round(2).to_csv(weather_file(year))
 
     print(f"{len(weather)} hours")
     print(weather["source"].value_counts().to_string())
@@ -80,7 +83,7 @@ def main():
 
     # DWD publishes its own wet-bulb values. They were not used above, so they
     # are an independent check of the calculation.
-    dwd = read_dwd("stundenwerte_TF_01420")["TF_STD"].reindex(hours)
+    dwd = read_dwd("stundenwerte_TF_01420", year)["TF_STD"].reindex(hours)
     difference = (weather["wet_bulb_c"] - dwd)[weather["source"] == "measured"].dropna()
     print(
         f"wet-bulb against DWD, {len(difference)} hours: mean difference "
@@ -89,4 +92,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else settings.WEATHER_YEAR)

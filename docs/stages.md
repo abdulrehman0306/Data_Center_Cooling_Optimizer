@@ -337,7 +337,7 @@ The first version of this check failed: the server inlet reached 27.6 °C for so
 
 ### Limits of these results
 
-- The margin and the start prices were chosen with a few days of the same year 2025 that is reported here. There is no second weather year as an independent test.
+- The margin and the start prices were chosen with a few days of the same year 2025 that is reported here. Stage 13 tests them with a second year.
 - The months were calculated separately, each with two extra days before it. In two trials with a longer start, two days differed by less than 1 %.
 - The fans in real servers turn faster when the inlet air is warmer. The model does not include this. The mean inlet temperature is about 25.0 °C in both cases, but the optimizer goes up to 25.9 °C.
 - Real chillers need a minimum condenser water temperature. The model does not check this for free cooling together with a chiller.
@@ -648,3 +648,111 @@ The table is in the [README](../README.md#what-does-the-condenser-water-minimum-
 1. `python -m control.optimizer_run forecast_error server_fans_middle lowest_cooling_middle lowest_total_middle` calculates the optimizer years with the valve. The years without it must exist in `data/optimizer_runs`. To make them, set `CONDENSER_SETPOINT_C = None` in `settings.py` and run the same command.
 2. `python stage12_report.py` for the year
 3. `python stage12_report.py --plc` for the valve on TwinCAT
+
+## Stage 13: a second weather year
+
+### Why
+
+The margin of 1 K and the start costs of the optimizer were chosen with a few days of 2025, and 2025 is also the year that was reported. This is like checking an answer with the same example it was made from. The year 2024 was not used for any choice, so it is an independent test. `settings.py` is unchanged.
+
+### Weather of 2024
+
+- Same station and same preparation as 2025: Frankfurt/Main, 8784 hours (leap year). 8778 hours are measured and 6 hours are filled with a straight line.
+- The wet-bulb temperature was checked against the values of DWD (8552 hours): mean difference -0.02 K. The largest is 0.88 K. Only 4 hours differ by more than 0.3 K.
+- The errors of the weather forecast are made with the same random numbers as for 2025.
+
+Mean wet-bulb temperature in °C:
+
+| | Jan | Feb | Mar | Apr | May | Jun | Jul | Aug | Sep | Oct | Nov | Dec | Year |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2024 | 1.0 | 6.5 | 6.7 | 8.1 | 13.0 | 14.4 | 16.3 | 17.2 | 14.0 | 10.8 | 5.1 | 2.4 | 9.65 |
+| 2025 | 1.9 | 1.6 | 4.7 | 8.4 | 10.4 | 15.6 | 15.5 | 15.3 | 13.1 | 9.6 | 4.8 | 3.1 | 8.71 |
+
+### Results
+
+The main table is in the [README](../README.md#the-same-settings-in-a-second-weather-year), all numbers are in `results/stage13/yearly_results.csv`. All of them are with the mixing valve of Stage 12.
+
+Without extra server power (as in Stage 6):
+
+| | Cooling 2024 | Cooling 2025 | Saved 2024 | Saved 2025 |
+|---|---|---|---|---|
+| Baseline, fixed 10 °C | 1886.1 MWh | 1863.9 MWh | | |
+| Simple rule, 12 °C | 1420.6 MWh | 1349.2 MWh | 24.7 % | 27.6 % |
+| Optimizer, forecast with error | 1342.8 MWh | 1278.0 MWh | 28.8 % | 31.4 % |
+| Optimizer, perfect forecast | 1340.9 MWh | 1276.3 MWh | 28.9 % | 31.5 % |
+| Optimizer, perfect forecast, no tank | 1386.9 MWh | 1318.6 MWh | 26.5 % | 29.3 % |
+
+Goal lowest PUE against goal lowest total energy:
+
+| Extra IT power per °C above 24 °C | Difference 2024 | Difference 2025 |
+|---|---|---|
+| 0.35 % (low) | 4.3 MWh (0.04 %) | 4.6 MWh (0.04 %) |
+| 0.425 % (middle) | 7.0 MWh (0.07 %) | 7.9 MWh (0.07 %) |
+| 0.5 % (high) | 9.5 MWh (0.09 %) | 11.1 MWh (0.10 %) |
+
+Cost of the condenser water minimum in cooling energy, middle case:
+
+| | 2024 | 2025 |
+|---|---|---|
+| Simple rule, 12 °C | 24.5 MWh | 22.8 MWh |
+| Optimizer, fixed 25 °C | 7.5 MWh | 6.6 MWh |
+| Optimizer for lowest PUE | 2.5 MWh | 2.6 MWh |
+| Optimizer for lowest total energy | 2.2 MWh | 1.9 MWh |
+
+One order changes: the simple rule with 26 °C needs 1 MWh less cooling energy than the optimizer at 25 °C in 2025, and 4 MWh more in 2024. In total energy the optimizer is better in both years.
+
+### Why the savings are smaller
+
+2024 had 3059 hours with a wet-bulb temperature of 7 °C or less, 2025 had 3295. 2024 had 809 hours with 18 °C or more, 2025 had 409. Free cooling saves most in the cold hours and almost nothing in the hot ones.
+
+As a check, the mean power of 2025 at each full degree was multiplied with the hours of 2024:
+
+| | 2025 | 2024 from this estimate | 2024 calculated |
+|---|---|---|---|
+| Baseline, fixed 10 °C | 1867.4 MWh | 1893.8 MWh | 1889.7 MWh |
+| Simple rule, 12 °C | 1356.7 MWh | 1430.6 MWh | 1428.2 MWh |
+| Optimizer, fixed 25 °C | 1283.5 MWh | 1345.7 MWh | 1348.6 MWh |
+| Optimizer for lowest total energy | 1207.5 MWh | 1266.0 MWh | 1265.6 MWh |
+
+So nearly the whole difference comes from the weather, and not from settings that fit only 2025.
+
+### Live plant and failures with weather of 2024
+
+Four days with the live plant and the Python copy of the PLC, in steps of 5 seconds:
+
+| Day of 2024 | Baseline 10 °C | Optimizer | Optimizer in the year model | Highest server inlet, optimizer |
+|---|---|---|---|---|
+| 15 January | 3852 kWh | 1991 kWh | 1991 kWh | 25.1 °C |
+| 15 April | 5143 kWh | 3294 kWh | 3280 kWh | 25.5 °C |
+| 15 July | 5603 kWh | 5003 kWh | 5007 kWh | 25.4 °C |
+| 15 October | 5167 kWh | 3803 kWh | 3808 kWh | 25.1 °C |
+
+Both models differ by at most 0.5 %. As in Stage 6, the tank can hold less cold at the end of a day than at the start, so a single day can look too good.
+
+The five failure scenarios on TwinCAT. The hot day is 13 August 2024, the day with the highest mean wet-bulb temperature. No limit was broken.
+
+| Scenario | What happened | Highest server inlet |
+|---|---|---|
+| Chiller trip | next chiller runs after 26 s, water stable again after 897 s | 25.1 °C |
+| Pump trip | standby pump gets its start command after 2 s | 25.1 °C |
+| Heatwave day | second chiller started 3 times as planned | 25.4 °C |
+| Optimizer stops for one hour | PLC goes on alone with safe setpoints | 25.1 °C |
+| Winter night | free cooling only, no chiller | 25.2 °C |
+
+### What went wrong
+
+The first run of the scenarios gave impossible temperatures. The report used one PLC connection for all five, so the PLC still knew the trips and running units of the scenario before, while the simulated plant started new. Now each scenario starts the PLC program fresh, as in Stage 7.
+
+### Limits
+
+- Both years are from the same station. The test says nothing about another climate.
+- In a few hours up to 0.5 kW of about 1000 kW cooling were missing, in both years. In the optimizer runs this was 0.4 kW at most, on 11 November 2024 at 14:30 UTC: free cooling ran alone with the fan at full speed.
+- The solver stops within 0.2 % of the best plan, about 2.5 MWh for a year. The cost of the minimum with a free inlet temperature is not larger than this.
+
+### How to run it
+
+1. `python -m inputs.prepare_weather 2024` makes the weather year again. The result is in the repository.
+2. `python -m control.optimizer_run 2024 2025` calculates the optimizer years with the valve. This takes very long, finished months are kept.
+3. `python stage13_report.py`
+4. `python stage13_report.py --minimum`. This needs the years without the valve: set `CONDENSER_SETPOINT_C = None` in `settings.py` and run `python -m control.optimizer_run 2024 forecast_error server_fans_middle lowest_cooling_middle lowest_total_middle`, and set the value back.
+5. `python stage13_report.py --days` and `python stage13_report.py --plc` (needs TwinCAT)

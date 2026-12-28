@@ -17,9 +17,9 @@ POWER_COLUMNS = [
 ]
 
 
-def year_inputs(step_h=settings.TIME_STEP_H):
+def year_inputs(step_h=settings.TIME_STEP_H, weather_year=settings.WEATHER_YEAR):
     """Weather and IT load for each time step. Hourly values joined by lines."""
-    weather = load_weather()[["temp_c", "wet_bulb_c"]]
+    weather = load_weather(weather_year)[["temp_c", "wet_bulb_c"]]
     # The last hour of the year has no next value, its own value is kept.
     end = weather.index[-1] + pd.Timedelta(hours=1 - step_h)
     times = pd.date_range(weather.index[0], end, freq=pd.Timedelta(hours=step_h))
