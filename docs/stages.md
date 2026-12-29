@@ -193,7 +193,7 @@ The German Energy Efficiency Act (EnEfG, § 11) limits the PUE of data centers t
 | Act of 13 November 2023 | 1.5 | 1.3 |
 | Amendment passed in December 2026 | 1.6 | 1.4 |
 
-The Bundestag passed the amendment on 10 December 2026 and the Bundesrat did not object on 18 December 2026. It takes effect on the day after it is published in the Federal Law Gazette. It is not among the entries of the gazette up to number 426 of 23 December 2026.
+The Bundestag passed the amendment on 10 December 2026 and the Bundesrat did not object on 18 December 2026. It takes effect on the day after it is published in the Federal Law Gazette. It is not among the entries of the gazette up to number 431 of 28 December 2026.
 
 The PUE of the baseline is below these limits, but it depends on the assumed plant and on the assumed 8 % for other loads. It says nothing about a real site.
 
@@ -359,6 +359,8 @@ The plant does not have to run in real time. With `--speed 30` half a minute of 
 
 ### Scenarios
 
+The numbers here are from the first runs, without the mixing valve and extra server power. The files and plots in `results/stage7` were made again in Stage 14.
+
 Each scenario starts 3 hours earlier, so that the plant is settled. The weather is the measured weather of 2025. All results in this table come from the PLC program in TwinCAT (Usermode Runtime, not real-time).
 
 | Scenario | What happened | Stable again after | Highest server inlet | Limits broken |
@@ -419,7 +421,7 @@ The dashboard shows the live system of Stage 7 as a plant screen and lets an ope
 ### What the screen shows
 
 - Plant: tower, pumps, free cooling heat exchanger, chillers, tank and server hall with their state and live values. The pipe colour is the water temperature, blue at 8 °C and orange at 24 °C. Grey pipes have no flow.
-- Top bar: PUE, cooling power, outdoor and wet-bulb temperature, operating mode, and whether the PLC follows the optimizer or works alone.
+- Top bar: PUE, total energy, total power, cooling power, server fans, outdoor and wet-bulb temperature, operating mode, and whether the PLC follows the optimizer or works alone.
 - Plan: the 24-hour plan of the optimizer against the wet-bulb forecast. The yellow line is the current time.
 - Alarms: they stay in the list until they are acknowledged and the cause is gone.
 - Operator buttons: acknowledge, repair the faulty units, reset the trips. As in a real plant, a reset does not work while the fault is still there.
@@ -427,7 +429,7 @@ The dashboard shows the live system of Stage 7 as a plant screen and lets an ope
 
 ### Before and after
 
-The upper part compares the electric power now with the baseline (fixed 10 °C) in the same weather. The baseline is calculated with the steady state model, so this is a rough comparison. It also does not count the cold stored in the tank: while the optimizer charges the tank, it can need more power than the baseline, and later less. The fair comparison is the full year of Stage 6, shown below it. It includes the simple rule, because most of the saving comes from free cooling and only a smaller part from planning ahead.
+The upper part compares the electric power now with the baseline (fixed 10 °C) in the same weather. The baseline is calculated with the steady state model, so this is a rough comparison. It also does not count the cold stored in the tank: while the optimizer charges the tank, it can need more power than the baseline, and later less. The fair comparison is the full year, shown below it. It includes the simple rule, because most of the saving comes from free cooling and only a smaller part from planning ahead.
 
 ### How it works
 
@@ -478,7 +480,26 @@ The model puts the threshold of one source and the slope of another together. Be
 
 ### Results
 
-The tables are in the [README](../README.md#total-energy-not-only-pue), all numbers in `results/stage10/total_energy.csv`.
+The plant had no mixing valve yet. All numbers are in `results/stage10/total_energy.csv`.
+
+Middle case, 0.425 % more IT power per °C above 24 °C:
+
+| | Cooling | Extra server power | Total energy | Total saved | PUE |
+|---|---|---|---|---|---|
+| Baseline, fixed 10 °C | 1867 MWh | 35.0 MWh | 11231 MWh | | 1.295 |
+| Baseline, fixed 12 °C | 1781 MWh | 36.7 MWh | 11147 MWh | 85 MWh (0.8 %) | 1.285 |
+| Simple rule, 12 °C | 1334 MWh | 36.7 MWh | 10700 MWh | 532 MWh (4.7 %) | 1.234 |
+| Optimizer, forecast with error | 1277 MWh | 36.9 MWh | 10643 MWh | 588 MWh (5.2 %) | 1.227 |
+
+What is left of the 592 MWh that the optimizer saves without this effect:
+
+| Extra IT power per °C above 24 °C | Cooling saved | Total saved | Part of the 592 MWh |
+|---|---|---|---|
+| 0.35 % (low) | 591 MWh (31.6 %) | 589 MWh (5.2 %) | 99.4 % |
+| 0.425 % (middle) | 590 MWh (31.6 %) | 588 MWh (5.2 %) | 99.3 % |
+| 0.5 % (high) | 590 MWh (31.6 %) | 588 MWh (5.2 %) | 99.2 % |
+
+![Total energy of the site](../results/stage10/total_energy.png)
 
 | Middle case | Mean server inlet | Highest | Hours above 25.1 °C |
 |---|---|---|---|
@@ -530,7 +551,34 @@ Lowest cooling energy and lowest PUE are almost the same goal, but not exactly, 
 
 ### Results
 
-The tables are in the [README](../README.md#lowest-pue-or-lowest-total-energy), all numbers in `results/stage11/yearly_results.csv`.
+The plant had no mixing valve yet. The results with the valve are in the [README](../README.md#lowest-pue-or-lowest-total-energy). All numbers are in `results/stage11/yearly_results.csv`.
+
+Middle case, 0.425 % per °C:
+
+| | Total energy | PUE | Cooling | Extra server power | Free cooling, all or part | No chiller | Mean inlet |
+|---|---|---|---|---|---|---|---|
+| Simple rule, 24 °C | 10752 MWh | 1.245 | 1426 MWh | 0.0 MWh | 8384 h | 1910 h | 24.0 °C |
+| Simple rule, 25 °C | 10700 MWh | 1.234 | 1334 MWh | 36.7 MWh | 8760 h | 2107 h | 25.0 °C |
+| Simple rule, 26 °C | 10672 MWh | 1.225 | 1267 MWh | 73.4 MWh | 8760 h | 2262 h | 26.0 °C |
+| Optimizer, fixed 25 °C | 10643 MWh | 1.227 | 1277 MWh | 36.9 MWh | 8680 h | 3251 h | 25.0 °C |
+| Optimizer for lowest PUE | 10603 MWh | **1.218** | 1198 MWh | 73.3 MWh | 8748 h | 3837 h | 26.0 °C |
+| Optimizer for lowest total energy | **10596 MWh** | 1.219 | 1206 MWh | 59.7 MWh | 8760 h | 3830 h | 25.6 °C |
+
+![Lowest PUE against lowest total energy](../results/stage11/lowest_pue_or_lowest_total.png)
+
+The two goals against each other in the three cases:
+
+| Extra IT power per °C above 24 °C | Total energy, goal PUE | Total energy, goal total | Difference | PUE of the two |
+|---|---|---|---|---|
+| 0.35 % (low) | 10588 MWh | 10583 MWh | 4.4 MWh (0.04 %) | 1.2176 / 1.2184 |
+| 0.425 % (middle) | 10603 MWh | 10596 MWh | 7.4 MWh (0.07 %) | 1.2176 / 1.2186 |
+| 0.5 % (high) | 10619 MWh | 10608 MWh | 10.8 MWh (0.10 %) | 1.2176 / 1.2189 |
+
+The best temperature depends on the weather (wet-bulb temperature):
+
+- **Cold, about 1 °C and below: 24 °C.** Free cooling does all the work anyway. Warmer air saves little pump and fan power and costs more in the servers. Here the choice of the goal matters most.
+- **Mild, about 4 to 17 °C: 26 °C.** Warmer air lets free cooling do more of the work. This saves more than the server fans cost, so both goals want the same.
+- **Hot, about 20 °C and above: 24 °C.** Free cooling helps little. The differences are small.
 
 - Planning for total energy needs 4.4, 7.4 and 10.8 MWh less than planning for the lowest PUE (low, middle, high case). This is 0.04 to 0.10 % of the total energy.
 - The solver stops when a plan is within 0.2 % of the best one. For a year this is about 2.5 MWh, so the differences are larger than this, but in the low case not by much.
@@ -733,7 +781,7 @@ The five failure scenarios on TwinCAT. The hot day is 13 August 2024, the day wi
 
 | Scenario | What happened | Highest server inlet |
 |---|---|---|
-| Chiller trip | next chiller runs after 26 s, water stable again after 897 s | 25.1 °C |
+| Chiller trip | next chiller runs after 26 s, water stable again after 897 s (899 s with the extra server power of Stage 14) | 25.1 °C |
 | Pump trip | standby pump gets its start command after 2 s | 25.1 °C |
 | Heatwave day | second chiller started 3 times as planned | 25.4 °C |
 | Optimizer stops for one hour | PLC goes on alone with safe setpoints | 25.1 °C |
@@ -756,3 +804,26 @@ The first run of the scenarios gave impossible temperatures. The report used one
 3. `python stage13_report.py`
 4. `python stage13_report.py --minimum`. This needs the years without the valve: set `CONDENSER_SETPOINT_C = None` in `settings.py` and run `python -m control.optimizer_run 2024 forecast_error server_fans_middle lowest_cooling_middle lowest_total_middle`, and set the value back.
 5. `python stage13_report.py --days` and `python stage13_report.py --plc` (needs TwinCAT)
+
+## Stage 14: the README and dashboard for the new question
+
+### What changed
+
+- The README now starts with the question "lowest PUE or lowest total energy?". The earlier results are part of the method.
+- All main tables of the README are now for the same plant, with the mixing valve and with extra server power. Tables of earlier states moved to the notes of Stages 10 and 11.
+- `stage14_report.py` makes the plots of the README from the stored years of Stage 13. No year was calculated again.
+- The live system now includes the extra power of the servers (0.425 % per °C above 24 °C). So the scenarios and the dashboard have it too.
+- The dashboard shows total energy, total power and the server fans next to the PUE. The baseline beside it is calculated with the same extra power. The year table shows cooling, server fans, total energy and PUE.
+
+### Checks
+
+- The five scenarios were calculated again on TwinCAT with the weather of both years. The numbers changed only a little, and no limit was broken.
+- A new test compares the total power, the server fans and the PUE of the dashboard with a calculation by hand.
+- The optimizer in the dashboard still plans with a fixed 25 °C, so the server fans are always near 4 kW there.
+- The amendment of the Energy Efficiency Act was not in the Federal Law Gazette up to number 431 of 28 December 2026.
+
+### How to run it
+
+1. `python stage14_report.py`
+2. `python -m live.scenarios all`, then `python stage7_report.py`, and `python stage13_report.py --plc`, all with TwinCAT
+3. `python -m dashboard.server`

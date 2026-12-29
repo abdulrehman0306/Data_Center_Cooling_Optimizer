@@ -135,7 +135,7 @@ def warm_up(system, seconds=WARM_UP_H * 3600):
     for _ in range(round(seconds / WARM_UP_STEP_S)):
         system.step(WARM_UP_STEP_S)
     system.log.events.clear()
-    system.energy_kwh = 0.0
+    system.energy_kwh = system.total_energy_kwh = 0.0
 
 
 class ScenarioRun:

@@ -150,8 +150,9 @@ function drawPlant() {
   parts.limit = label(964, 236, "start", "muted");
   add(plantSvg, "rect", { x: 964, y: 246, width: 172, height: 6, rx: 3, fill: "#0d1318" });
   parts.inletBar = add(plantSvg, "rect", { x: 964, y: 246, width: 0, height: 6, rx: 3 });
-  parts.it = label(964, 280);
-  parts.returnAir = label(964, 302, "start", "muted");
+  parts.it = label(964, 276);
+  parts.fans = label(964, 296);
+  parts.returnAir = label(964, 316, "start", "muted");
 
   // Temperatures at the pipes
   parts.temps = {
@@ -254,6 +255,7 @@ function showPlant(p) {
   parts.inletBar.setAttribute("width", 172 * share);
   parts.inletBar.setAttribute("fill", tooWarm ? "#ff5a52" : share > 0.94 ? "#f2c14e" : "#2cc7a0");
   parts.it.textContent = `IT load ${hall.it_load_kw} kW`;
+  parts.fans.textContent = `Server fans +${hall.fan_extra_kw.toFixed(1)} kW`;
   parts.returnAir.textContent = `Return air ${hall.return_air_c.toFixed(1)} °C`;
 
   for (const [name, text] of Object.entries(parts.temps)) text.textContent = `${water[name].toFixed(1)} °C`;

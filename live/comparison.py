@@ -2,7 +2,7 @@
 
 The baseline is calculated with the steady state model of the year runs. So this
 is a comparison of a live plant with a calculated one, good for a rough view. The
-exact comparison is the full year of Stage 6.
+exact comparison is the full year.
 """
 
 import settings
@@ -21,6 +21,8 @@ class BaselineBeside:
         self.calculated_at_s = None
         self.power_kw = 0.0
         self.energy_kwh = 0.0
+        self.total_power_kw = 0.0       # servers, cooling and other loads
+        self.total_energy_kwh = 0.0
 
     def look(self, system, step_s):
         """Called after each step of the live system."""
@@ -32,7 +34,10 @@ class BaselineBeside:
             self.calculated_at_s = None
         if self.calculated_at_s is None or now_s - self.calculated_at_s >= NEW_VALUE_EVERY_S:
             result = plant_step(plant.it_load_kw, plant.wet_bulb_c, settings.BASELINE_CHW_SUPPLY_C,
-                                self.state.chillers_on, self.state.free_cooling_on)
+                                self.state.chillers_on, self.state.free_cooling_on,
+                                fan_sensitivity=plant.fan_sensitivity)
             self.power_kw = result["cooling_power_kw"]
+            self.total_power_kw = result["total_power_kw"]
             self.calculated_at_s = now_s
         self.energy_kwh += self.power_kw * step_s / 3600
+        self.total_energy_kwh += self.total_power_kw * step_s / 3600

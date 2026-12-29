@@ -36,7 +36,7 @@ main { display: grid; gap: 10px; padding: 10px; align-items: stretch;
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
 .plant { grid-area: plant; } .trend { grid-area: trend; } .plan { grid-area: plan; } .compare { grid-area: compare; }
 aside { grid-area: side; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
-.plant svg { width: 100%; height: 100%; max-height: calc(100vh - 402px); min-height: 440px; display: block; }
+.plant svg { width: 100%; height: 100%; max-height: calc(100vh - 425px); min-height: 440px; display: block; }
 #trend, #plan { width: 100%; height: 230px; display: block; }
 
 #scenarios { display: grid; gap: 5px; }

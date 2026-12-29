@@ -19,6 +19,7 @@ from plant.plant import other_loads_kw, pue
 
 PLAN_EVERY_S = settings.TIME_STEP_H * 3600
 FOLLOWS_OPTIMIZER = 2       # nMode of the PLC
+FAN_SENSITIVITY = settings.SERVER_FAN_SENSITIVITY_PER_K["middle"]  # extra server power in warm air
 
 
 class LiveSystem:
@@ -33,9 +34,11 @@ class LiveSystem:
         self.plan_forecast = None       # (wet-bulb, IT load) of this plan
         self.plan_made_at_s = None
         self.optimizer_on = True
-        self.energy_kwh = 0.0
+        self.energy_kwh = 0.0           # for cooling
+        self.total_energy_kwh = 0.0     # servers, cooling and other loads
 
         self.loop = ClosedLoop(control)
+        self.loop.plant.fan_sensitivity = FAN_SENSITIVITY
         self.loop.operator.bRemote = True
         self.log = EventLog()
         self._update_weather()
@@ -93,10 +96,16 @@ class LiveSystem:
         self.loop.optimizer_alive = self.optimizer_on
         self.loop.step(step_s)
         self.energy_kwh += self.cooling_power_kw() * step_s / 3600
+        self.total_energy_kwh += self.total_power_kw() * step_s / 3600
         self.log.look(self.loop)
 
     def cooling_power_kw(self):
         return self.loop.plant.cooling_power_kw(self.loop.outputs)
+
+    def total_power_kw(self):
+        """Power of the whole site: servers with their fans, cooling and other loads."""
+        it_power_kw = self.loop.plant.it_power_kw()
+        return it_power_kw + self.cooling_power_kw() + other_loads_kw(it_power_kw)
 
     def values(self):
         """The most important values now, for the log file and the dashboard."""
@@ -121,7 +130,7 @@ class LiveSystem:
             "tank_flow_m3_per_h": plant.tank_flow,
             "cooling_power_kw": power_kw,
             "server_fan_extra_kw": plant.server_fan_extra_kw,
-            "total_power_kw": plant.it_power_kw() + power_kw + other_loads_kw(plant.it_power_kw()),
+            "total_power_kw": self.total_power_kw(),
             "pue": pue(plant.it_power_kw(), power_kw),
             "control_mode": status.nMode,
         }

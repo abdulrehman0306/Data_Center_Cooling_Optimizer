@@ -135,7 +135,8 @@ class Runner(threading.Thread):
                 if self.stopping:
                     return
         system.log.events.clear()
-        system.energy_kwh = self.baseline.energy_kwh = 0.0
+        system.energy_kwh = system.total_energy_kwh = 0.0
+        self.baseline.energy_kwh = self.baseline.total_energy_kwh = 0.0
         self.system = system
         if scenario_name:
             self.scenario = ScenarioRun(scenario_name, system)
@@ -205,7 +206,10 @@ class Runner(threading.Thread):
             "real_speed": round(self.real_speed),
             "top": {
                 "pue": round(pue(plant.it_power_kw(), power_kw), 3),
+                "total_kwh": round(system.total_energy_kwh, 1),
+                "total_power_kw": round(system.total_power_kw()),
                 "cooling_power_kw": round(power_kw),
+                "server_fan_extra_kw": round(plant.server_fan_extra_kw, 1),
                 "air_temp_c": round(system.air_temp_c, 1),
                 "wet_bulb_c": round(plant.wet_bulb_c, 1),
                 "mode": snapshot.operating_mode(system),
@@ -222,6 +226,8 @@ class Runner(threading.Thread):
                 "baseline_kw": round(self.baseline.power_kw),
                 "optimizer_kwh": round(system.energy_kwh, 1),
                 "baseline_kwh": round(self.baseline.energy_kwh, 1),
+                "optimizer_total_kwh": round(system.total_energy_kwh, 1),
+                "baseline_total_kwh": round(self.baseline.total_energy_kwh, 1),
                 "baseline_supply_c": settings.BASELINE_CHW_SUPPLY_C,
             },
         }

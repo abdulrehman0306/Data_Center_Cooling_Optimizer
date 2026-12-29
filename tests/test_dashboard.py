@@ -41,6 +41,18 @@ def test_snapshot_can_be_sent_as_json(runner):
     assert len(runner.latest["plan"]["wet_bulb_c"]) == 27
 
 
+def test_total_power_and_server_fans_fit_together(runner):
+    s = wait_for(runner, lambda s: s["phase"] == "running" and s["top"]["total_kwh"] > 0)
+    top, hall = s["top"], s["plant"]["hall"]
+    # 0.425 % of the IT load for each degree above 24 C, here at about 25 C
+    assert top["server_fan_extra_kw"] == pytest.approx(
+        0.00425 * hall["it_load_kw"] * (hall["inlet_c"] - 24), abs=0.3)
+    it_power_kw = hall["it_load_kw"] + top["server_fan_extra_kw"]
+    # The other loads of the site are 8 % of the IT power.
+    assert top["total_power_kw"] == pytest.approx(1.08 * it_power_kw + top["cooling_power_kw"], abs=2)
+    assert top["pue"] == pytest.approx(top["total_power_kw"] / it_power_kw, abs=0.003)
+
+
 def test_operator_can_clear_a_chiller_trip(runner):
     runner.order({"do": "speed", "value": 300})
     runner.order({"do": "scenario", "value": "chiller_trip"})
@@ -119,7 +131,8 @@ def test_browser_gets_snapshots_and_sends_orders():
         assert "Cooling plant" in client.get("/").text
         info = client.get("/api/info").json()
         assert len(info["scenarios"]) == 5
-        assert info["year"][0]["cooling_mwh"] == 1864
+        assert info["year"][0]["cooling_mwh"] == 1867
+        assert info["year"][-1]["total_mwh"] == 10598
         with client.websocket_connect("/ws", headers={"origin": ADDRESS, "host": "localhost:8060"}) as socket:
             assert socket.receive_json() == quiet.latest
             socket.send_json({"do": "acknowledge"})

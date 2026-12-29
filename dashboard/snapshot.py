@@ -10,7 +10,7 @@ from optimizer.planner import PERIOD_TIMES_H, PERIODS_H
 from plant.pumps import pump_power_kw
 from plant.tower import fan_power_kw
 
-YEAR_FILE = Path(__file__).parent.parent / "results" / "stage6" / "year.csv"
+YEAR_FILE = Path(__file__).parent.parent / "results" / "stage13" / "yearly_results.csv"
 ALARM_STATES = {1: "active", 2: "acknowledged", 3: "over"}
 
 
@@ -71,6 +71,7 @@ def plant_values(system):
         },
         "hall": {
             "it_load_kw": rounded(plant.it_load_kw, 0),
+            "fan_extra_kw": rounded(plant.server_fan_extra_kw),
             "inlet_c": rounded(plant.server_inlet_c),
             "return_air_c": rounded(plant.return_air_c),
             "limit_c": settings.SERVER_INLET_LIMIT_C,
@@ -145,17 +146,20 @@ def message_list(system, number=40):
 
 
 def year_results():
-    """Yearly numbers of Stage 6 for the before/after panel."""
+    """Yearly numbers of 2025 with the middle value of the extra server power."""
     with open(YEAR_FILE, encoding="utf-8") as file:
-        rows = {row["name"]: row for row in csv.DictReader(file)}
+        rows = {row["control"]: row for row in csv.DictReader(file)
+                if row["case"] == "middle" and row["weather_year"] == str(settings.WEATHER_YEAR)}
     controls = [
-        ("Baseline, fixed 10 °C", "baseline_10c"),
-        ("Simple rule, fixed 12 °C", "simple_rule_12c"),
-        ("Optimizer", "optimizer_forecast_error"),
+        ("Baseline, 10 °C", "baseline_10c"),
+        ("Simple rule, 12 °C", "simple_rule_25c"),
+        ("Optimizer, lowest PUE", "lowest_cooling"),
+        ("Optimizer, lowest total", "lowest_total"),
     ]
     return [{
         "name": name,
-        "cooling_mwh": rounded(rows["cooling_mwh"][key], 0),
-        "pue": rounded(rows["yearly_pue"][key], 3),
-        "hours_without_chiller": rounded(rows["hours_only_free_cooling"][key], 0),
+        "pue": rounded(rows[key]["yearly_pue"], 3),
+        "cooling_mwh": rounded(rows[key]["cooling_mwh"], 0),
+        "server_fan_mwh": rounded(rows[key]["server_fan_extra_mwh"], 0),
+        "total_mwh": rounded(rows[key]["total_mwh"], 0),
     } for name, key in controls]

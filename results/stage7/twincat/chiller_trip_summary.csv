@@ -1,7 +1,7 @@
 scenario,chiller_trip
-seconds_until_stable,807
+seconds_until_stable,814
 highest_server_inlet_c,25.1
-highest_chw_supply_c,9.03
-cooling_kwh,170.6
+highest_chw_supply_c,9.05
+cooling_kwh,171.6
 mean_pue,1.243
 broken_limits,none

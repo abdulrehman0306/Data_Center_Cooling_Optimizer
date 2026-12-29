@@ -1,6 +1,6 @@
 scenario,seconds_until_stable,highest_server_inlet_c,highest_chw_supply_c,cooling_kwh,mean_pue,broken_limits
-chiller_trip,897,25.12,9.18,176.7,1.248,none
-pump_trip,2,25.12,8.05,175.5,1.247,none
-heatwave,no fault,25.41,13.0,5544.7,1.311,none
-optimizer_stops,537 / 1,25.06,11.22,470.4,1.26,none
-winter_night,no fault,25.19,13.52,975.8,1.168,none
+chiller_trip,899,25.12,9.19,177.8,1.249,none
+pump_trip,2,25.12,8.04,176.5,1.248,none
+heatwave,no fault,25.43,13.0,5558.1,1.31,none
+optimizer_stops,533 / 1,25.06,11.22,472.0,1.26,none
+winter_night,no fault,25.2,13.52,977.4,1.168,none

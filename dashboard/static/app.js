@@ -39,7 +39,10 @@ function lineWithTime(row, cls) {
 function showTop(data) {
   const top = data.top;
   $("pue").textContent = top.pue.toFixed(3);
+  $("energy").textContent = top.total_kwh < 10000 ? `${Math.round(top.total_kwh)} kWh` : `${(top.total_kwh / 1000).toFixed(1)} MWh`;
+  $("total").textContent = `${top.total_power_kw} kW`;
   $("power").textContent = `${top.cooling_power_kw} kW`;
+  $("fans").textContent = `+${top.server_fan_extra_kw.toFixed(1)} kW`;
   $("air").textContent = `${top.air_temp_c.toFixed(1)} °C`;
   $("wetbulb").textContent = `${top.wet_bulb_c.toFixed(1)} °C`;
   $("mode").textContent = top.mode;
@@ -97,17 +100,18 @@ function showCompare(c) {
     track.append(bar);
     box.append(element("span", name), element("b", `${kw} kW`), track);
   }
-  const text = `Since the start: ${Math.round(c.optimizer_kwh)} kWh, baseline ${Math.round(c.baseline_kwh)} kWh. `
-    + "Stored cold in the tank is not counted.";
+  const text = `Total since the start: ${Math.round(c.optimizer_total_kwh)} kWh, baseline ${Math.round(c.baseline_total_kwh)} kWh `
+    + `(cooling ${Math.round(c.optimizer_kwh)} and ${Math.round(c.baseline_kwh)} kWh, without the tank).`;
   $("now").replaceChildren(box, element("p", text, "note"));
 }
 
 function showYear(rows) {
   const head = element("tr");
-  head.append(...["Year 2025", "MWh", "PUE"].map(t => element("th", t)));
+  head.append(...["Year 2025, MWh", "Cooling", "Fans", "Total", "PUE"].map(t => element("th", t)));
   $("year").replaceChildren(head, ...rows.map(row => {
     const tr = element("tr");
-    tr.append(element("td", row.name), element("td", row.cooling_mwh), element("td", row.pue.toFixed(3)));
+    tr.append(element("td", row.name), element("td", row.cooling_mwh), element("td", row.server_fan_mwh),
+      element("td", row.total_mwh), element("td", row.pue.toFixed(3)));
     return tr;
   }));
 }
