@@ -3,7 +3,6 @@
 .venv
 **/__pycache__
 .pytest_cache
-.claude
 data/raw
 data/optimizer_runs
 data/optimizer_runs_condenser_minimum
