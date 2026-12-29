@@ -11,7 +11,7 @@ import pandas as pd
 
 import settings
 from control.year_run import POWER_COLUMNS, run_baseline, summary, year_inputs
-from stage2_report import AQUA, BLUE, INK, MUTED, NO_COOLING, ORANGE, style
+from stage2_report import AQUA, BLUE, INK, NO_COOLING, ORANGE, style
 
 OUTPUT = Path("results/stage4")
 OTHER_SUPPLY_TEMPS_C = [8.0, 10.0, 12.0, 14.0]
